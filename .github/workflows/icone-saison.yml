@@ -1,0 +1,60 @@
+# Change l'icône de l'application selon la saison et les fêtes (chaque nuit).
+name: Icône de saison
+on:
+  schedule:
+    - cron: '17 3 * * *'   # tous les jours vers 4 h (heure de Paris)
+  workflow_dispatch:        # bouton « Run workflow » pour lancer à la main
+permissions:
+  contents: write
+  pages: write
+jobs:
+  icone:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Choisir l'icône du jour
+        env:
+          TZ: Europe/Paris
+        run: |
+          node - <<'SCRIPT'
+          // Choisit l'icône de saison/fête du jour et l'écrit dans manifest.webmanifest.
+          // Mêmes règles que le thème « Automatique » de l'application. Aucune donnée personnelle.
+          const fs = require('fs');
+          function easter(y){ const a=y%19,b=Math.floor(y/100),c=y%100,d=Math.floor(b/4),e=b%4,f=Math.floor((b+8)/25),g=Math.floor((b-f+1)/3),h=(19*a+b-d-g+15)%30,i=Math.floor(c/4),k=c%4,l=(32+2*e+2*i-h-k)%7,m=Math.floor((a+11*h+22*l)/451),mo=Math.floor((h+l-7*m+114)/31),da=((h+l-7*m+114)%31)+1; return new Date(y,mo-1,da); }
+          function autoTheme(date){
+            const m=date.getMonth()+1, d=date.getDate(), md=m*100+d;
+            if(md>=1227 || md<=103) return 'nouvelan';
+            if(md>=1201) return 'noel';
+            if(md>=207 && md<=215) return 'stvalentin';
+            const day = new Date(date.getFullYear(), date.getMonth(), date.getDate());
+            const diff=(day-easter(date.getFullYear()))/864e5;
+            if(diff>=-7 && diff<=2) return 'paques';
+            if(md>=1020 && md<=1031) return 'halloween';
+            if(md>=320 && md<621) return 'printemps';
+            if(md>=621 && md<922) return 'ete';
+            if(md>=922 && md<1221) return 'automne';
+            return 'hiver';
+          }
+          const date = process.argv[2] ? new Date(process.argv[2]+'T12:00:00') : new Date();
+          const key = autoTheme(date);
+          const file = process.argv[3] || 'manifest.webmanifest';
+          const m = JSON.parse(fs.readFileSync(file, 'utf8'));
+          m.icons = [
+            {src:`icons/${key}-192.png`, sizes:'192x192', type:'image/png', purpose:'any'},
+            {src:`icons/${key}-512.png`, sizes:'512x512', type:'image/png', purpose:'any'},
+            {src:`icons/${key}-512.png`, sizes:'512x512', type:'image/png', purpose:'maskable'},
+          ];
+          (m.shortcuts||[]).forEach(s=>s.icons=[{src:`icons/${key}-192.png`, sizes:'192x192', type:'image/png'}]);
+          fs.writeFileSync(file, JSON.stringify(m, null, 2) + '\n');
+          console.log('Icône du jour :', key);
+          SCRIPT
+      - name: Publier si elle a changé
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if git diff --quiet; then echo "Pas de changement aujourd'hui"; exit 0; fi
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git commit -am "Icône de saison"
+          git push
+          gh api -X POST "repos/${{ github.repository }}/pages/builds" || true

@@ -1,7 +1,7 @@
 // Permet à l'application de fonctionner hors connexion.
 // Ne stocke que le code de l'application, jamais vos données.
-const CACHE = 'mon-budget-v10';
-const FILES = ['./', 'index.html', 'manifest.webmanifest', 'icon.svg', 'icon-192.png', 'icon-512.png'];
+const CACHE = 'mon-budget-v11';
+const FILES = ['./', 'index.html', 'manifest.webmanifest', 'montserrat.woff2', 'icon.svg', 'icons/classique-192.png'];
 self.addEventListener('install', e => {
   e.waitUntil(caches.open(CACHE).then(c => c.addAll(FILES.map(f => new Request(f, {cache: 'reload'})))).then(() => self.skipWaiting()));
 });

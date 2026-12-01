@@ -2,6 +2,8 @@
 <html lang="fr">
 <head>
 <meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; connect-src 'self'; manifest-src 'self'; worker-src 'self'; object-src 'none'; base-uri 'none'; form-action 'none'">
+<meta name="referrer" content="no-referrer">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>Mon Budget</title>
 <meta name="theme-color" content="#1f6f5c">
@@ -185,6 +187,22 @@ function save(){
   try{ localStorage.setItem(KEY, JSON.stringify(db)); }
   catch(e){ alert("Impossible d'enregistrer sur cet appareil : "+e.message); }
 }
+function validateImport(d){
+  const ID=/^[\w-]{1,64}$/, MON=/^\d{4}-\d{2}$/, DAY=/^\d{4}-\d{2}-\d{2}$/, COL=/^#[0-9a-fA-F]{3,8}$/;
+  const bad = w=>{ throw new Error('fichier invalide ('+w+')'); };
+  const num = v=>typeof v==='number' && isFinite(v);
+  for(const c of d.categories||[]){ if(!ID.test(c.id)) bad('catégorie'); if(!['depense','cagnotte','revenu'].includes(c.kind)) bad('type'); if(!COL.test(c.color||'')) c.color='#999999'; c.name=String(c.name||'').slice(0,80); }
+  for(const o of d.ops||[]){ if(!ID.test(o.id)||!ID.test(o.cat)||!MON.test(o.month)||!DAY.test(o.date)||!num(o.amount)) bad('opération'); o.name=String(o.name||'').slice(0,120); if(o.recId && !ID.test(o.recId)) bad('opération'); }
+  for(const r of d.recurring||[]){ if(!ID.test(r.id)||!ID.test(r.cat)||!num(r.amount)) bad('charge'); if(r.start&&!MON.test(r.start)||r.end&&!MON.test(r.end)) bad('charge'); r.name=String(r.name||'').slice(0,80); }
+  for(const [k,md] of Object.entries(d.months||{})){ if(!MON.test(k)) bad('mois');
+    for(const o of [md.budgets||{}, md.savings||{}]) for(const [c,v] of Object.entries(o)) if(!ID.test(c)||!num(v)) bad('budget'); }
+  const st=d.settings||{};
+  if(st.startMonth && !MON.test(st.startMonth) || st.loanStart && !MON.test(st.loanStart)) bad('réglages');
+  for(const [c,v] of Object.entries(st.startBalances||{})) if(!ID.test(c)||!num(v)) bad('cagnotte');
+  for(const e of st.loanSchedule||[]) if(!DAY.test(e.d)||!num(e.pay)||!num(e.rest)) bad('échéancier');
+  for(const k of ['theme','mode','savingsPot']) if(st[k]!=null && !ID.test(st[k])) bad('réglages');
+  return d;
+}
 function normalize(d){
   d.categories ||= []; d.ops ||= []; d.months ||= {}; d.recurring ||= [];
   d.settings = Object.assign(DEFAULT_DB().settings, d.settings||{});
@@ -274,7 +292,7 @@ function renderWelcome(){
     <p class="muted">Vos données restent uniquement sur cet appareil.</p>
     <div class="card">
       <h2>Première ouverture</h2>
-      <p class="small">Importez le fichier <b>budget-notion.json</b> (vos données Notion converties) ou une sauvegarde faite depuis l'application.</p>
+      <p class="small">Importez votre fichier de données ou une sauvegarde faite depuis l'application.</p>
       <button class="btn block" data-act="import">Importer un fichier</button>
       <div style="height:10px"></div>
       <button class="btn ghost block" data-act="fresh">Commencer à zéro</button>
@@ -315,7 +333,7 @@ function renderMonth(){
     ${md.closed?'':`<div class="bar"><i style="width:${Math.min(100, st.prevu? st.reel/st.prevu*100:0)}%;background:${st.reel>st.prevu?'var(--bad)':'var(--accent)'}"></i></div>`}
   </div>`;
 
-  // Opérations sur 1 mois glissant (comme la vue Notion)
+  // Opérations sur 1 mois glissant
   const rg = rollingRange();
   const msum = opsSummary(db.ops.filter(inRolling));
   h += `<div class="card"><div class="row between"><div><h2 style="margin:0">1 mois glissant</h2><span class="small muted">${dateLabel(rg.from)} → ${dateLabel(rg.to)}</span></div>
@@ -838,6 +856,7 @@ function importData(file){
       if(d.app==='budget-perso' && d.type==='loan-schedule'){
         if(!db) throw new Error("Importez d'abord vos données, puis l'échéancier.");
         const L=d.loan, st=db.settings;
+        validateImport({settings:{loanStart:L.start, loanSchedule:L.schedule}});
         Object.assign(st, {loanName:L.name, loanSchedule:L.schedule, loanRestStart:L.restStart, loanStart:L.start, loanDay:L.day, loanMonthly:L.monthly,
           loanMonths:L.schedule.filter(e=>e.d.slice(0,7)>=L.start).length, loanLast:L.schedule[L.schedule.length-1].pay, loanTotal:Math.max(...L.schedule.map(e=>e.rest))});
         // l'assurance pendant la franchise s'arrête quand les mensualités commencent
@@ -847,7 +866,7 @@ function importData(file){
       }
       if(d.app!=='budget-perso' || !Array.isArray(d.ops)) throw new Error('Ce fichier ne vient pas de Mon Budget.');
       if(db && db.ops.length && !confirm(`Remplacer les données actuelles (${db.ops.length} opérations) par celles du fichier (${d.ops.length} opérations) ?`)) return;
-      db = normalize(d); if(!db.lastBackup) db.lastBackup = d.exportedAt || null;
+      db = normalize(validateImport(d)); if(!db.lastBackup) db.lastBackup = d.exportedAt || null;
       save(); view='mois'; curMonth=todayMonth(); render(); toast(`${d.ops.length} opérations importées`);
     }catch(e){ alert('Import impossible : '+e.message); }
   };

@@ -67,6 +67,8 @@ header.top h1::after{content:"";}
 table.data{width:100%;border-collapse:collapse;font-size:13px;font-variant-numeric:tabular-nums}
 table.data td,table.data th{padding:5px 4px;border-bottom:1px solid var(--line);text-align:right}
 table.data td:first-child,table.data th:first-child{text-align:left}
+table.data td+td,table.data th+th{white-space:nowrap}
+table.data td{font-size:12.5px}
 #lock{position:fixed;inset:0;z-index:100;background:var(--bg);display:flex;flex-direction:column;align-items:center;justify-content:center;gap:18px;padding:24px}
 #lock h2{margin:0;font-size:20px}
 .pindots{display:flex;gap:14px}.pindots i{width:14px;height:14px;border-radius:50%;border:2px solid var(--muted)}.pindots i.on{background:var(--accent);border-color:var(--accent)}
@@ -220,6 +222,9 @@ nav.tabs button.plus span.b{position:absolute;left:50%;top:-24px;transform:trans
 #confetti{position:fixed;inset:0;pointer-events:none;z-index:95;overflow:hidden}
 #confetti i{position:absolute;top:-20px;width:9px;height:14px;border-radius:2px;animation:conf linear forwards}
 @keyframes conf{to{transform:translate(var(--dx),110vh) rotate(var(--r))}}
+.goalline{margin-top:6px}
+.goalrow{padding:10px 0;border-bottom:1px solid var(--line);cursor:pointer}.goalrow:last-child{border:0}
+.splitrow{display:grid;grid-template-columns:1fr 110px;gap:8px;align-items:center;margin-top:8px}
 .emojigrid{display:grid;grid-template-columns:repeat(8,1fr);gap:6px;margin-top:8px}
 .emojigrid button{border:0;background:var(--bg);border-radius:10px;font-size:20px;padding:6px 0;cursor:pointer}
 @media (prefers-reduced-motion: reduce){.anim *{animation:none!important}#splash{display:none}}
@@ -240,7 +245,7 @@ nav.tabs button.plus span.b{position:absolute;left:50%;top:-24px;transform:trans
    l'appareil. Rien n'est envoyé sur Internet.
    ===================================================================== */
 const KEY = 'budget-perso-v1';
-const APP_VERSION = 11;   // à augmenter à chaque nouvelle version (et dans version.txt)
+const APP_VERSION = 13;   // à augmenter à chaque nouvelle version (et dans version.txt)
 const MONTHS_FR = ['janvier','février','mars','avril','mai','juin','juillet','août','septembre','octobre','novembre','décembre'];
 const COLORS = ['#8a7f72','#b0683a','#b8892b','#4f8a5b','#7d5ba6','#b3557a','#a0526b','#3f6fa8','#3d8f86','#9a4f63','#36689e','#6b7280','#2f8fcf','#d0873a','#3a9b6a','#8c6bd1','#c45a5a'];
 
@@ -315,21 +320,30 @@ function validateImport(d){
     for(const o of [md.budgets||{}, md.savings||{}, md.closeSavings||{}]) for(const [c,v] of Object.entries(o)) if(!ID.test(c)||!num(v)) bad('budget'); }
   for(const x of d.debts||[]){ if(!ID.test(x.id)||!DAY.test(x.date)||!num(x.amount)||(x.opId&&!ID.test(x.opId))) bad('avance'); x.person=String(x.person||'?').slice(0,40); x.label=String(x.label||'').slice(0,80); }
   for(const o of d.ops||[]) if(o.tag!=null) o.tag=String(o.tag).slice(0,60);
-  for(const c of d.categories||[]){ if(c.goal!=null && !num(c.goal)) bad('objectif'); if(c.goalDate && !MON.test(c.goalDate)) bad('objectif'); }
+  for(const c of d.categories||[]){ if(c.goal!=null && !num(c.goal)) bad('objectif'); if(c.goalDate && !MON.test(c.goalDate)) bad('objectif');
+    for(const g of c.goals||[]){ if(!ID.test(g.id)||(g.target!=null&&!num(g.target))||(g.date&&!MON.test(g.date))) bad('objectif'); g.name=String(g.name||'').slice(0,60); } }
+  for(const e of d.goalLedger||[]){ if(!ID.test(e.id)||!ID.test(e.pot)||!ID.test(e.goal)||!num(e.amount)||!MON.test(e.month)||typeof e.src!=='string') bad('objectif'); e.src=e.src.slice(0,80); }
   const st=d.settings||{};
   if(st.startMonth && !MON.test(st.startMonth) || st.loanStart && !MON.test(st.loanStart)) bad('réglages');
   for(const [c,v] of Object.entries(st.startBalances||{})) if(!ID.test(c)||!num(v)) bad('cagnotte');
   for(const e of st.loanSchedule||[]) if(!DAY.test(e.d)||!num(e.pay)||!num(e.rest)) bad('échéancier');
   if(st.lock && (typeof st.lock.pinHash!=='string' || typeof st.lock.salt!=='string')) delete st.lock;
   if(st.firstName!=null) st.firstName=String(st.firstName).slice(0,30);
+  if(st.dismissedRec!=null) st.dismissedRec = Array.isArray(st.dismissedRec) ? st.dismissedRec.map(x=>String(x).slice(0,80)) : [];
   for(const k of ['theme','mode','savingsPot']) if(st[k]!=null && !ID.test(st[k])) bad('réglages');
   return d;
 }
 function normalize(d){
-  d.categories ||= []; d.ops ||= []; d.months ||= {}; d.recurring ||= []; d.debts ||= [];
+  d.categories ||= []; d.ops ||= []; d.months ||= {}; d.recurring ||= []; d.debts ||= []; d.goalLedger ||= [];
   d.settings = Object.assign(DEFAULT_DB().settings, d.settings||{});
   d.settings.startBalances ||= {};
   d.migrations ||= [];
+  for(const c of d.categories) if(c.goal){ // ancien objectif unique → liste d'objectifs
+    const g={id:'g'+uid(), name:c.name, target:c.goal, date:c.goalDate||''}; c.goals=[...(c.goals||[]), g];
+    delete c.goal; delete c.goalDate; delete c.goalReached;
+    const prev=db; db=d; const bal=potBalance(c.id, todayMonth()); db=prev;
+    if(bal>0) d.goalLedger.push({id:uid(), pot:c.id, goal:g.id, amount:round2(Math.min(bal,g.target)), month:todayMonth(), src:'manual:mig'});
+  }
   return d;
 }
 
@@ -382,14 +396,53 @@ function potBalance(id, upTo){
 }
 
 function monthDiff(a,b){ const [ya,ma]=a.split('-').map(Number), [yb,mb]=b.split('-').map(Number); return (yb-ya)*12+(mb-ma); }
-/* Objectif d'une cagnotte : progression et effort mensuel conseillé */
-function goalInfo(c){
-  if(!c.goal) return null;
-  const now=todayMonth(), bal=potBalance(c.id, now), left=round2(c.goal-bal);
-  const pct=Math.max(0,Math.min(100, bal/c.goal*100));
+/* ---------- objectifs multiples par cagnotte ----------
+   Registre db.goalLedger : {id, pot, goal, amount, month, src}
+   src = 'sav:AAAA-MM' (versement du mois) · 'close:AAAA-MM' (reste de clôture) · 'op:<id>' (opération)
+         'manual:<id>' (ajustement / répartition à la main) · 'del:<id>' (objectif supprimé redistribué)
+   Montant d'un objectif = somme de ses lignes. Non affecté = solde de la cagnotte − objectifs. */
+function potGoals(pot){ return cat(pot).goals || []; }
+function goalSaved(pot, gid, upTo, exclSrc){
+  let t=0; for(const e of db.goalLedger) if(e.pot===pot && e.goal===gid && (!upTo||e.month<=upTo) && e.src!==exclSrc) t+=e.amount; return round2(t);
+}
+function unallocated(pot, upTo){
+  upTo ||= todayMonth(); let t=potBalance(pot, upTo);
+  for(const g of potGoals(pot)) t-=goalSaved(pot, g.id, upTo); return round2(t);
+}
+/* Répartition automatique : à parts égales entre les objectifs pas encore complets ; le surplus passe aux autres */
+function autoSplit(pot, amount, month, exclSrc){
+  const goals=potGoals(pot), map={}; if(!goals.length || amount<=0) return map;
+  const need={}; for(const g of goals) need[g.id] = g.target ? Math.max(0, g.target - goalSaved(pot, g.id, month, exclSrc)) : Infinity;
+  let left=round2(amount);
+  for(let guard=0; left>=0.01 && guard<20; guard++){
+    const active=goals.filter(g=>need[g.id]>=0.01); if(!active.length) break;
+    const share=Math.floor(left/active.length*100)/100 || 0.01; let given=0;
+    for(const g of active){ const x=Math.min(share, need[g.id], round2(left-given)); if(x<=0) continue; map[g.id]=round2((map[g.id]||0)+x); need[g.id]-=x; given=round2(given+x); }
+    if(given<=0) break; left=round2(left-given);
+  }
+  return map; // ce qui reste éventuellement = non affecté
+}
+function setAlloc(pot, src, month, map){
+  db.goalLedger = db.goalLedger.filter(e=>!(e.src===src && (pot==null || e.pot===pot)));
+  for(const [gid,v] of Object.entries(map||{})) if(Math.abs(v)>=0.005) db.goalLedger.push({id:uid(), pot, goal:gid, amount:round2(v), month, src});
+}
+function syncMonthAlloc(pot, m){ // versement planifié du mois → répartition automatique (si objectifs)
+  const md=db.months[m]; const v=md?.savings?.[pot]||0;
+  if(!potGoals(pot).length || !v){ setAlloc(pot,'sav:'+m,m,{}); return; }
+  setAlloc(pot,'sav:'+m,m,autoSplit(pot,v,m,'sav:'+m));
+}
+function goalLine(c, g){
+  const i=goalInfo(c.id, g);
+  return `<div class="goalline"><div class="row between small"><span class="ellipsis">🎯 ${esc(g.name)}</span><span class="num">${eur(i.saved)}${g.target?` / ${eur(g.target)}`:''}</span></div>
+    ${g.target?`<div class="bar" style="height:5px;margin-top:3px"><i style="width:${i.pct}%;background:${i.done?'var(--good)':c.color}"></i></div>`:''}
+    <div class="small muted num" style="font-size:11.5px">${i.done?'Atteint 🎉':i.perMonth?`${eur(i.perMonth)}/mois jusqu'en ${monthLabel(g.date,true)} ${g.date.slice(0,4)}`:g.target?`${Math.round(i.pct)} %`:'Sans montant cible'}</div></div>`;
+}
+function goalInfo(pot, g){
+  const now=todayMonth(), saved=goalSaved(pot, g.id, now), target=g.target||0, left=round2(target-saved);
+  const pct = target ? Math.max(0,Math.min(100, saved/target*100)) : 0;
   let perMonth=null, months=null;
-  if(c.goalDate && left>0){ months=Math.max(1, monthDiff(now, c.goalDate)); perMonth=round2(left/months); }
-  return {bal, left, pct, perMonth, months};
+  if(g.date && target && left>0){ months=Math.max(1, monthDiff(now, g.date)); perMonth=round2(left/months); }
+  return {saved, left, pct, perMonth, months, done: target>0 && left<=0.004};
 }
 function defaultMonthFor(dateISO, kind){
   const m = dateISO.slice(0,7);
@@ -469,16 +522,52 @@ function confetti(){
   }
   document.body.appendChild(box); setTimeout(()=>box.remove(), 4000);
 }
-/* Objectifs de cagnotte : fête quand un objectif vient d'être atteint */
+/* Objectifs : fête quand un objectif vient d'être atteint */
 function checkGoals(silent){
-  if(!db) return; const now=todayMonth(); let changed=false, reached=null;
-  for(const c of db.categories) if(c.kind==='cagnotte' && c.goal){
-    const ok = potBalance(c.id, now) >= c.goal;
-    if(ok && !c.goalReached){ c.goalReached=true; changed=true; reached=c; }
-    else if(!ok && c.goalReached){ c.goalReached=false; changed=true; }
+  if(!db) return; let changed=false, reached=null;
+  for(const c of db.categories) if(c.kind==='cagnotte') for(const g of c.goals||[]){
+    const ok = g.target>0 && goalInfo(c.id, g).done;
+    if(ok && !g.reached){ g.reached=true; changed=true; reached=g; }
+    else if(!ok && g.reached){ g.reached=false; changed=true; }
   }
   if(changed){ try{ localStorage.setItem(KEY, JSON.stringify(db)); }catch(e){} }
   if(reached && !silent){ setTimeout(()=>{ confetti(); toast(`🎯 Objectif « ${reached.name} » atteint ! Bravo 🎉`); }, 250); }
+}
+
+/* ---------- A. calendrier des prélèvements ---------- */
+function isoAdd(iso,n){ const [y,m,d]=iso.split('-').map(Number); const x=new Date(y,m-1,d+n); return `${x.getFullYear()}-${String(x.getMonth()+1).padStart(2,'0')}-${String(x.getDate()).padStart(2,'0')}`; }
+function upcoming(days){
+  const t=todayISO(), lim=isoAdd(t, days||30), out=[];
+  for(let i=0;i<=1;i++){ const m=addMonth(todayMonth(),i), pend=new Set(pendingRecurring(m).map(r=>r.id));
+    for(const r of db.recurring){ if(!recActive(r,m) || !pend.has(r.id)) continue;
+      const o=recurringOp(r,m); if(o.date>=t && o.date<=lim && !(m===todayMonth() && recDue(r,m))) out.push({date:o.date, name:r.name, amount:-o.amount, c:cat(r.cat), r, m}); } }
+  return out.sort((a,b)=>a.date.localeCompare(b.date));
+}
+/* ---------- F. charges récurrentes détectées ---------- */
+function detectRecurring(){
+  const now=todayMonth(), months=[1,2,3,4].map(i=>addMonth(now,-i)), groups={};
+  for(const o of db.ops){ if(o.amount>=0 || o.recId || !months.includes(o.month)) continue;
+    const c=cat(o.cat); if(c.kind==='revenu') continue; const k=normName(o.name); if(k.length<3) continue;
+    (groups[k] ||= {k, label:cleanName(o.name), cat:o.cat, items:[]}).items.push(o); }
+  const dismissed=new Set(db.settings.dismissedRec||[]), out=[];
+  for(const g of Object.values(groups)){
+    const ms=new Set(g.items.map(o=>o.month)); if(ms.size<3 || g.items.length>ms.size+1 || dismissed.has(g.k)) continue;
+    const amts=g.items.map(o=>-o.amount).sort((a,b)=>a-b), med=amts[Math.floor(amts.length/2)];
+    if(amts.some(a=>Math.abs(a-med)>Math.max(2, med*0.15))) continue;
+    if(db.recurring.some(r=>normName(r.name)===g.k || (r.cat===g.cat && Math.abs(r.amount-med)<=Math.max(1, med*0.1)))) continue;
+    const days=g.items.map(o=>+o.date.slice(8,10)).sort((a,b)=>a-b);
+    out.push({...g, amount:round2(med), day:days[Math.floor(days.length/2)]});
+  }
+  return out.sort((a,b)=>b.amount-a.amount);
+}
+/* ---------- G. budget de la semaine ---------- */
+function weekInfo(c, m, b){
+  if(!c.weekly || !b || m!==todayMonth()) return null;
+  const t=new Date(), y=t.getFullYear(), mo=t.getMonth(), dim=new Date(y,mo+1,0).getDate();
+  const dow=(t.getDay()+6)%7, start=Math.max(1, t.getDate()-dow), end=Math.min(dim, t.getDate()-dow+6);
+  const s=`${m}-${String(start).padStart(2,'0')}`, e=`${m}-${String(end).padStart(2,'0')}`;
+  let spent=0; for(const o of db.ops) if(o.cat===c.id && o.month===m && o.date>=s && o.date<=e) spent-=o.amount;
+  const wb=round2(b/dim*(end-start+1)); return {wb, spent:round2(spent), rest:round2(wb-spent), start, end};
 }
 
 /* ---------- message d'accueil ---------- */
@@ -531,6 +620,14 @@ function renderMonth(){
     <div class="small num" style="margin-top:6px;opacity:.8">${eur(st.reel)} dépensés sur ${eur(st.prevu)} prévus</div>`}
   </div>`;
 
+  // Charge récurrente détectée
+  if(m===todayMonth()){
+    const sug = detectRecurring()[0];
+    if(sug) h += `<div class="card" style="border:2px dashed color-mix(in srgb, var(--accent) 35%, transparent)">
+      <div class="row">${ico(cat(sug.cat))}<div class="grow"><b>💡 Charge récurrente détectée</b><div class="small muted">« ${esc(sug.label)} » : environ ${eur(sug.amount)} vers le ${sug.day} de chaque mois</div></div></div>
+      <div class="actions" style="margin-top:10px"><button class="btn ghost sm" data-act="recignore" data-id="${esc(sug.k)}">Ignorer</button><button class="btn sm" data-act="recadd" data-id="${esc(sug.k)}">Ajouter aux charges</button></div></div>`;
+  }
+
   // Opérations sur 1 mois glissant
   const rg = rollingRange();
   const msum = opsSummary(db.ops.filter(inRolling));
@@ -554,7 +651,7 @@ function renderMonth(){
     return `<li data-act="catdetail" data-id="${c.id}" class="catrow">${ico(c)}
       <div class="grow"><div class="row between"><b class="ellipsis">${esc(c.name)}</b><span class="num ${rest<0?'bad':''}" style="font-weight:700">${eur(rest)}</span></div>
       <div class="bar" style="margin-top:6px"><i style="width:${pct}%;background:${col}"></i></div>
-      <div class="meta num"><span>${eur(sp)} / ${eur(b)}</span><span>${rest<0?'dépassé':'restant'}</span></div>${proj}</div></li>`;
+      <div class="meta num"><span>${eur(sp)} / ${eur(b)}</span><span>${rest<0?'dépassé':'restant'}</span></div>${proj}${(()=>{ const w=weekInfo(c,m,b); return w?`<div class="small num ${w.rest<0?'bad':'good'}" style="margin-top:2px">📆 Cette semaine (${w.start}–${w.end}) : ${w.rest<0?eur(-w.rest)+' de trop':eur(w.rest)+' restants'} sur ${eur(w.wb)}</div>`:''; })()}</div></li>`;
   }).filter(Boolean);
   const unused = cats('depense').filter(c=>!(md.budgets[c.id]) && !(st.spent[c.id]));
   h += `<div class="card"><h2>Budgets par catégorie</h2>
@@ -563,19 +660,29 @@ function renderMonth(){
 
   // Charges récurrentes à valider
   if(!md.closed && db.recurring.some(r=>recActive(r,m))){
-    const pending = pendingRecurring(m);
-    const due = pending.filter(r=>recDue(r,m));
+    const due = pendingRecurring(m).filter(r=>recDue(r,m));
+    const pending = due;
     if(pending.length){
       h += `<div class="card"><div class="row between"><h2 style="margin:0">Charges récurrentes à valider</h2>
         ${due.length>1?`<button class="btn sec sm" data-act="recall">Valider les ${due.length} passées</button>`:''}</div>
         <ul class="list" style="margin-top:6px">${pending.sort((a,b)=>a.day-b.day).map(r=>`
           <li class="row" data-act="recedit" data-id="${r.id}">
             ${ico(cat(r.cat),"md")}
-            <span class="grow"><span class="ellipsis">${esc(r.name)}</span><br><span class="small ${recDue(r,m)?'warn':'muted'}">le ${r.day}${recDue(r,m)?' · passée':''} · ${esc(cat(r.cat).name)}</span></span>
+            <span class="grow"><span class="ellipsis">${esc(r.name)}</span><br><span class="small warn">le ${r.day} · passée · ${esc(cat(r.cat).name)}</span></span>
             <span class="num">${eur(recAmount(r,m))}</span>
             <button class="check" data-act="recok" data-id="${r.id}" aria-label="Marquer payé">✓</button></li>`).join('')}</ul>
-        <p class="small muted" style="margin:8px 0 0">✓ pour valider le montant prévu, ou touchez la ligne pour le modifier. Une dépense saisie avec + (même catégorie, montant proche) est reconnue automatiquement.</p></div>`;
+        <p class="small muted" style="margin:8px 0 0">✓ pour valider le montant prévu, ou touchez la ligne pour le modifier. Une dépense saisie avec + (même catégorie, montant proche) est reconnue automatiquement. Les prochaines sont dans « À venir ».</p></div>`;
     }
+  }
+
+  // À venir (30 jours)
+  if(m===todayMonth()){
+    const up=upcoming(30);
+    if(up.length){ const tot=round2(up.reduce((a,x)=>a+x.amount,0));
+      h += `<div class="card"><div class="row between"><h2 style="margin:0">📅 À venir · 30 jours</h2><b class="num">${eur(tot)}</b></div>
+        <ul class="list" style="margin-top:6px">${up.slice(0,8).map(x=>`<li class="row" ${x.m===m?`data-act="recedit" data-id="${x.r.id}"`:'style="cursor:default"'}><span class="small muted num" style="width:52px">${dateLabel(x.date)}</span>${ico(x.c,'sm')}<span class="grow ellipsis">${esc(x.name)}</span><span class="num">${eur(x.amount)}</span>${x.m===m?`<button class="check" data-act="recok" data-id="${x.r.id}" aria-label="Valider maintenant">✓</button>`:'<span style="width:34px"></span>'}</li>`).join('')}</ul>
+        ${up.length>8?`<p class="small muted" style="margin:6px 0 0">… et ${up.length-8} autres</p>`:''}
+        <p class="small muted" style="margin:6px 0 0">Charges récurrentes et mensualités pas encore passées. ✓ pour en valider une en avance.</p></div>`; }
   }
 
   // Cagnottes du mois
@@ -584,7 +691,7 @@ function renderMonth(){
     h += `<div class="card"><h2>Cagnottes ce mois-ci</h2><ul class="list">${pots.map(c=>{
       const v = round2((md.savings[c.id]||0) + (md.closeSavings?.[c.id]||0)), used = round2(st.spent[c.id]||0);
       return `<li class="row" data-act="saving" data-id="${c.id}">${ico(c,"md")}
-        <span class="grow ellipsis">${esc(c.name)}${used?`<br><span class="small muted">Dépensé dessus : ${eur(used)}</span>`:''}</span>
+        <span class="grow ellipsis">${esc(c.name)}${used>0?`<br><span class="small muted">Dépensé dessus : ${eur(used)}</span>`:used<0?`<br><span class="small muted">Remboursé dedans : ${eur(-used)}</span>`:''}</span>
         <span class="num ${v?'':'muted'}">${v?'+ '+eur(v):'—'}</span></li>`;}).join('')}</ul></div>`;
   }
 
@@ -608,6 +715,7 @@ function prepareMonth(m){
   const sums = {};
   for(const r of db.recurring) if(recActive(r,m)) sums[r.cat]=(sums[r.cat]||0)+recAmount(r,m);
   for(const [c,v] of Object.entries(sums)) md.budgets[c]=round2(v);
+  for(const pot of Object.keys(md.savings||{})) syncMonthAlloc(pot, m);
   save(); render(); toast(`${monthLabel(m)} préparé`);
 }
 /* Prêt : remboursé = somme des mensualités enregistrées */
@@ -683,13 +791,12 @@ function renderPots(){
   const cards = cats('cagnotte').map(c=>{
     const bal = potBalance(c.id, now); total += bal;
     const fut = potBalance(c.id);
-    const g = goalInfo(c);
+    const goals = c.goals||[];
     return `<li data-act="potdetail" data-id="${c.id}">
       <div class="row">${ico(c,"md")}<span class="grow ellipsis">${esc(c.name)}</span>
       <span class="num" style="font-weight:650">${eur(bal)}</span></div>
       ${fut!==bal?`<div class="small muted num" style="margin-left:20px">${eur(fut)} prévus fin ${monthLabel(future,true)} ${String(future).slice(0,4)}</div>`:''}
-      ${g?`<div style="margin-left:20px"><div class="bar"><i style="width:${g.pct}%;background:${c.color}"></i></div>
-        <div class="small muted num" style="margin-top:3px">🎯 ${g.left<=0?'Objectif atteint 🎉':`${Math.round(g.pct)} % de ${eur(c.goal)}${g.perMonth?` · ${eur(g.perMonth)}/mois jusqu'en ${monthLabel(c.goalDate,true)} ${c.goalDate.slice(0,4)}`:''}`}</div></div>`:''}</li>`;
+      ${goals.length?`<div style="margin:6px 0 0 50px">${goals.map(g=>goalLine(c,g)).join('')}${(()=>{ const u=unallocated(c.id); return Math.abs(u)>=0.01?`<div class="small muted num" style="margin-top:4px">${u>0?'Non affecté':'⚠️ Dépassement'} : ${eur(u)}</div>`:''; })()}</div>`:''}</li>`;
   });
   h += `<div class="card"><h2>Total mis de côté</h2><div class="big num">${eur(total)}</div>
     <p class="small muted" style="margin:4px 0 0">Solde à fin ${monthLabel(now,true)}, versements du mois inclus.</p></div>`;
@@ -780,10 +887,10 @@ function renderOps(){
   let cur='', out='';
   const shown = list.slice(0, 400);
   for(const o of shown){
-    if(o.month!==cur){ if(cur) out+='</ul></div>'; cur=o.month; out+=`<div class="mhead">${monthLabel(cur)}</div><div class="card" style="padding:4px 16px"><ul class="list">`; }
+    if(o.date.slice(0,7)!==cur){ if(cur) out+='</ul></div>'; cur=o.date.slice(0,7); out+=`<div class="mhead">${monthLabel(cur)}</div><div class="card" style="padding:4px 16px"><ul class="list">`; }
     const c = cat(o.cat);
     out += `<li class="row" data-act="editop" data-id="${o.id}">${ico(c,"md")}
-      <span class="grow"><span class="ellipsis" style="display:block">${esc(o.name)}</span><span class="small muted">${dateLabel(o.date)} · ${esc(c.name)}${o.amount>0&&c.kind!=='revenu'?' · remboursement':''}${o.tag?` · 🏷️ ${esc(o.tag)}`:''}${db.debts.some(d=>d.opId===o.id)?` · 👥 ${esc(db.debts.find(d=>d.opId===o.id).person)}`:''}</span></span>
+      <span class="grow"><span class="ellipsis" style="display:block">${esc(o.name)}</span><span class="small muted">${dateLabel(o.date)} · ${esc(c.name)}${o.month!==o.date.slice(0,7)?` · budget de ${monthLabel(o.month,true)}`:''}${o.amount>0&&c.kind!=='revenu'?' · remboursement':''}${o.tag?` · 🏷️ ${esc(o.tag)}`:''}${db.debts.some(d=>d.opId===o.id)?` · 👥 ${esc(db.debts.find(d=>d.opId===o.id).person)}`:''}</span></span>
       <span class="num ${o.amount>0?'good':''}" style="font-weight:600">${o.amount>0?'+':''}${eur(o.amount)}</span></li>`;
   }
   out += '</ul></div>';
@@ -862,6 +969,74 @@ function readout(id, i){
 function mountCharts(){ for(const id of Object.keys(CHART_DATA)) if(document.getElementById(id)) readout(id, CHART_DATA[id].def); }
 function tableHTML(head, rows){ return `<details><summary class="small muted" style="margin-top:8px">Voir le tableau</summary><table class="data"><tr>${head.map(h=>`<th>${h}</th>`).join('')}</tr>${rows.map(r=>`<tr>${r.map(c=>`<td>${c}</td>`).join('')}</tr>`).join('')}</table></details>`; }
 
+/* ---------- B. prévisionnel ---------- */
+function estIncome(){
+  const now=todayMonth(), v=[]; for(let i=0;i<12 && v.length<3;i++){ const x=monthIncome(addMonth(now,-i)); if(x>0) v.push(x); }
+  return v.length ? round2(v.reduce((a,x)=>a+x,0)/v.length) : 0;
+}
+function forecast(n){
+  const now=todayMonth(), est=estIncome(), out=[]; const extra={}; // versements supposés des mois non préparés
+  let last = db.months[now] ? now : previousMonthWithData(now);
+  for(let i=1;i<=n;i++){
+    const m=addMonth(now,i); let md=db.months[m], virtual=false;
+    if(md) last=m; else { virtual=true; const src=db.months[last]||{budgets:{},savings:{}}; md={budgets:{...src.budgets}, savings:{...src.savings}};
+      for(const [p,v] of Object.entries(md.savings)) extra[p]=round2((extra[p]||0)+v); }
+    const inc0=monthIncome(m), income=inc0||est;
+    const budgets=round2(cats('depense').reduce((a,c)=>a+(md.budgets?.[c.id]||0),0));
+    const savings=round2(Object.values(md.savings||{}).reduce((a,v)=>a+v,0));
+    const pots=round2(cats('cagnotte').reduce((a,c)=>a+potBalance(c.id,m)+(extra[c.id]||0),0));
+    out.push({m, income, incEst:!inc0, budgets, savings, reste:round2(income-budgets-savings), virtual, epargne:round2((db.settings.accountSavings||0)+pots), pots});
+  }
+  return out;
+}
+/* ---------- C. simulation des objectifs ---------- */
+function simulateGoals(pot, monthly){
+  const goals=potGoals(pot), now=todayMonth(), need={}, res={};
+  for(const g of goals){ need[g.id] = g.target ? Math.max(0, g.target-goalSaved(pot,g.id,now)) : Infinity; if(g.target && need[g.id]<0.01) res[g.id]=now; }
+  const finite=goals.filter(g=>g.target);
+  for(let i=1;i<=240 && Object.keys(res).length<finite.length && monthly>0;i++){
+    const m=addMonth(now,i); let left=monthly;
+    for(let k=0;k<20 && left>=0.01;k++){ const act=goals.filter(g=>need[g.id]>=0.01); if(!act.length) break;
+      const share=left/act.length; let given=0;
+      for(const g of act){ const x=Math.min(share, need[g.id]); need[g.id]-=x; given+=x; if(g.target && need[g.id]<0.01 && !res[g.id]) res[g.id]=m; }
+      left-=given; if(given<0.001) break; }
+  }
+  return res;
+}
+function lastSaving(pot){ const ks=Object.keys(db.months).filter(m=>m<=addMonth(todayMonth(),1)).sort().reverse(); for(const m of ks){ const v=db.months[m].savings?.[pot]; if(v) return v; } return 0; }
+function simSheet(pot){
+  const c=cat(pot), base=lastSaving(pot);
+  openSheet(`<h3>🔮 Et si… – ${esc(c.name)}</h3>
+    <label class="f">Versement mensuel dans la cagnotte</label>
+    <div class="row"><button class="btn ghost sm" data-d="-50">−50</button><input class="inp amount num" id="sim-v" inputmode="decimal" value="${String(base).replace('.',',')}" style="flex:1"><button class="btn ghost sm" data-d="50">+50</button></div>
+    <p class="small muted" style="margin:6px 0 0">Versement actuel : ${eur(base)}/mois. Répartition automatique entre les objectifs (parts égales, surplus vers les autres).</p>
+    <ul class="list" id="sim-res" style="margin-top:8px"></ul>
+    <div class="actions"><button class="btn ghost" id="sim-close">Fermer</button></div>`,
+  sh=>{
+    const inp=sh.querySelector('#sim-v');
+    const draw=()=>{ const v=Math.max(0,parseNum(inp.value)), res=simulateGoals(pot,v), resB=simulateGoals(pot,base), now=todayMonth();
+      sh.querySelector('#sim-res').innerHTML = (c.goals||[]).map(g=>{
+        if(!g.target) return `<li style="cursor:default"><b>${esc(g.name)}</b><br><span class="small muted">Sans montant visé</span></li>`;
+        const r=res[g.id], rb=resB[g.id]; const gain = r && rb ? monthDiff(r, rb) : 0;
+        const vsDate = g.date && r ? (r<=g.date ? `<span class="good">✓ avant ${monthLabel(g.date,true)} ${g.date.slice(0,4)}</span>` : `<span class="warn">⚠️ après ${monthLabel(g.date,true)} ${g.date.slice(0,4)}</span>`) : '';
+        return `<li style="cursor:default"><div class="row between"><b>${esc(g.name)}</b><span class="num">${r? (r===now?'Atteint 🎉':monthLabel(r)) : 'Pas avant 20 ans'}</span></div>
+          <div class="small muted">${r&&r!==now?`dans ${monthDiff(now,r)} mois`:''}${gain>0?` · <span class="good">${gain} mois plus tôt</span>`:gain<0?` · <span class="warn">${-gain} mois plus tard</span>`:''} ${vsDate}</div></li>`;
+      }).join('') || '<li class="muted">Aucun objectif dans cette cagnotte.</li>'; };
+    inp.oninput=draw; sh.querySelectorAll('[data-d]').forEach(b=>b.onclick=()=>{ inp.value=String(Math.max(0,parseNum(inp.value)+(+b.dataset.d))).replace('.',','); draw(); });
+    sh.querySelector('#sim-close').onclick=()=>potDetail(pot); draw();
+  });
+}
+/* ---------- D. top des commerces ---------- */
+let topPeriod='3m', cmpMonth=null;
+function topMerchants(from, to){
+  const g={}; for(const o of db.ops){ if(o.amount>=0 || o.month<from || o.month>to || cat(o.cat).kind==='revenu') continue;
+    const k=normName(o.name)||'?'; (g[k] ||= {label:cleanName(o.name)||o.name, n:0, t:0, c:o.cat}); g[k].n++; g[k].t-=o.amount; }
+  return Object.values(g).map(x=>({...x, t:round2(x.t)})).sort((a,b)=>b.t-a.t);
+}
+/* ---------- E. comparaison ---------- */
+function pctDelta(a, b){ if(!b) return null; return Math.round((a-b)/b*100); }
+function deltaHTML(d){ if(d===null) return '<span class="muted">—</span>'; if(d===0) return '<span class="muted">=</span>'; return `<span class="${d>0?'bad':'good'}">${d>0?'▲ +':'▼ '}${d} %</span>`; }
+
 function renderBilan(){
   for(const k of Object.keys(CHART_DATA)) delete CHART_DATA[k];
   const s=db.settings, now=todayMonth();
@@ -924,6 +1099,38 @@ function renderBilan(){
     ${byCat.map(x=>`<div class="hbar"><span class="ellipsis row" style="gap:6px">${ico(x.c,"sm")}<span class="ellipsis">${esc(x.c.name)}</span></span><span class="track"><i style="width:${x.v/maxC*100}%"></i></span><span class="num small">${eur(x.v)} <span class="muted">${Math.round(x.v/(ydep||1)*100)} %</span></span></div>`).join('')||'<p class="small muted">Aucune dépense.</p>'}
     ${top.length?`<h2 style="margin-top:16px">Plus grosses dépenses</h2><ul class="list">${top.map(o=>`<li class="row" data-act="editop" data-id="${o.id}"><span class="grow"><span class="ellipsis" style="display:block">${esc(o.name)}</span><span class="small muted">${dateLabel(o.date)} ${o.date.slice(0,4)} · ${esc(cat(o.cat).name)}</span></span><span class="num">${eur(o.amount)}</span></li>`).join('')}</ul>`:''}
   </div>`;
+
+  // B. prévisionnel
+  const fc = forecast(3);
+  h += `<div class="card"><h2>🔮 Prévisionnel · 3 mois</h2>
+    <table class="data"><tr><th></th>${fc.map(x=>`<th>${monthLabel(x.m,true).slice(0,4)}.</th>`).join('')}</tr>
+      <tr><td>Revenus</td>${fc.map(x=>`<td>${x.incEst?'≈ ':''}${eur(x.income)}</td>`).join('')}</tr>
+      <tr><td>Budgets</td>${fc.map(x=>`<td>${eur(x.budgets)}</td>`).join('')}</tr>
+      <tr><td>Cagnottes</td>${fc.map(x=>`<td>${eur(x.savings)}</td>`).join('')}</tr>
+      <tr><td><b>Reste</b></td>${fc.map(x=>`<td><b class="${x.reste<0?'bad':'good'}">${eur(x.reste)}</b></td>`).join('')}</tr>
+      <tr><td>Épargne + cagnottes</td>${fc.map(x=>`<td>${eur(x.epargne)}</td>`).join('')}</tr></table>
+    <p class="small muted" style="margin:8px 0 0">≈ revenus estimés (moyenne des derniers mois). ${fc.some(x=>x.virtual)?'Les mois pas encore préparés reprennent les budgets et versements du dernier mois préparé.':''}</p></div>`;
+
+  // E. comparaison
+  const cm = cmpMonth || (db.months[addMonth(now,-1)] ? addMonth(now,-1) : now);
+  const prevM = addMonth(cm,-1), lyM = addMonth(cm,-12);
+  const cmpRows = dc.map(c=>({c, a:catSpent(cm,c.id), b:catSpent(prevM,c.id), y:catSpent(lyM,c.id)})).filter(x=>x.a||x.b||x.y);
+  const tA=monthSpent(cm), tB=monthSpent(prevM), tY=monthSpent(lyM);
+  const cmpOpts = [...new Set(db.ops.map(o=>o.month))].filter(m=>m<=now).sort().reverse();
+  h += `<div class="card"><h2>📈 Comparaison</h2>
+    <select class="inp" data-act-change="cmpmonth" style="margin-bottom:8px">${cmpOpts.map(m=>`<option value="${m}" ${m===cm?'selected':''}>${monthLabel(m)}</option>`).join('')}</select>
+    <table class="data"><tr><th>Catégorie</th><th>${monthLabel(cm,true).slice(0,4)}.</th><th>vs ${monthLabel(prevM,true).slice(0,4)}.</th><th>vs ${lyM.slice(0,4)}</th></tr>
+      <tr><td><b>Total</b></td><td><b>${eur(tA)}</b></td><td>${deltaHTML(pctDelta(tA,tB))}</td><td>${deltaHTML(pctDelta(tA,tY))}</td></tr>
+      ${cmpRows.map(x=>`<tr><td><span class="row" style="gap:6px">${ico(x.c,'sm')}${esc(x.c.name)}</span></td><td>${eur(x.a)}</td><td title="${eur(x.b)}">${deltaHTML(pctDelta(x.a,x.b))}</td><td title="${eur(x.y)}">${deltaHTML(pctDelta(x.a,x.y))}</td></tr>`).join('')}</table>
+    <p class="small muted" style="margin:8px 0 0">▲ en rouge : vous avez dépensé plus · ▼ en vert : moins. « — » : pas de données à comparer.${cm===now?' Le mois en cours n\'est pas terminé.':''}</p></div>`;
+
+  // D. top des commerces
+  const range = topPeriod==='month' ? [now,now] : topPeriod==='3m' ? [addMonth(now,-2),now] : [now.slice(0,4)+'-01', now];
+  const tops = topMerchants(range[0], range[1]).slice(0,10), maxT = tops[0]?.t||1, nMonths = monthDiff(range[0],range[1])+1;
+  h += `<div class="card"><h2>🏪 Où part votre argent</h2>
+    <div class="seg" style="margin-bottom:10px">${[['month','Ce mois'],['3m','3 mois'],['year','Cette année']].map(([k,l])=>`<button data-act="topper" data-id="${k}" class="${topPeriod===k?'on':''}">${l}</button>`).join('')}</div>
+    ${tops.length?tops.map(x=>`<div class="hbar"><span class="ellipsis row" style="gap:6px">${ico(cat(x.c),'sm')}<span class="ellipsis">${esc(x.label)}</span></span><span class="track"><i style="width:${x.t/maxT*100}%"></i></span><span class="num small">${eur(x.t)} <span class="muted">· ${x.n}×</span></span></div>`).join('')
+      +`<p class="small muted" style="margin:8px 0 0">Libellés regroupés sans la date. ${nMonths>1?'Moyenne par mois = total ÷ '+nMonths+'.':''}</p>` : emptyState('Aucune dépense sur cette période.')}</div>`;
 
   // 5. événements
   const tg = allTags().map(t=>{ const l=db.ops.filter(o=>o.tag===t); const d=l.map(o=>o.date).sort();
@@ -1006,6 +1213,8 @@ function opForm(op){
   if(!op.month) op.month = defaultMonthFor(op.date, kind);
   let monthTouched = !isNew;
   const debt = isNew ? null : db.debts.find(d=>d.opId===op.id);
+  const prevAlloc = isNew ? [] : db.goalLedger.filter(e=>e.src==='op:'+op.id);
+  let goalChoice = prevAlloc.length===1 ? prevAlloc[0].goal : prevAlloc.length>1 ? 'auto' : (isNew ? '' : 'none');
   // Historique libellé → catégorie (les plus fréquents d'abord)
   const freq = {}, catOf = {};
   for(const o of db.ops){ const k=normName(o.name); if(!k) continue;
@@ -1041,6 +1250,7 @@ function opForm(op){
     <datalist id="f-names">${names.map(n=>`<option value="${esc(n)}">`).join('')}</datalist>
     <label class="f">Catégorie</label>
     <div id="f-cats"></div>
+    <div id="f-goal"></div>
     <div class="two"><div><label class="f">Date</label><input class="inp" type="date" id="f-date" value="${op.date}"></div>
       <div><label class="f">Mois du budget</label><select class="inp" id="f-month"></select></div></div>
     <details class="extra" ${hasExtra?'open':''}><summary class="chipgroup" style="margin-top:14px">＋ Personne · événement (facultatif)</summary>
@@ -1061,6 +1271,18 @@ function opForm(op){
       $('#f-cats').innerHTML = catChips();
       $('#f-month').innerHTML = monthOpts().map(m=>`<option value="${m}" ${m===op.month?'selected':''}>${monthLabel(m)}</option>`).join('');
       $('#f-phelp').textContent = personHelp() + ' Laissez le montant vide pour le montant total.';
+      // objectif de cagnotte
+      const c = cat(op.cat), goals = c.kind==='cagnotte' ? (c.goals||[]) : [];
+      if(goals.length && kind!=='revenu'){
+        const opts = kind==='depense'
+          ? [...goals.map(g=>[g.id, `🎯 ${g.name} (${eur(goalSaved(c.id,g.id,null,'op:'+op.id))})`]), ['none','Non affecté']]
+          : [['auto','Répartir automatiquement'], ...goals.map(g=>[g.id,'🎯 '+g.name]), ['none','Non affecté']];
+        if(!opts.some(o=>o[0]===goalChoice)) goalChoice = kind==='depense'
+          ? [...goals].sort((a,b)=>goalSaved(c.id,b.id)-goalSaved(c.id,a.id))[0].id : 'auto';
+        $('#f-goal').innerHTML = `<label class="f">${kind==='depense'?'Pris sur quel objectif ?':'Vers quel objectif ?'}</label>
+          <select class="inp" id="f-goalsel">${opts.map(([v,l])=>`<option value="${v}" ${v===goalChoice?'selected':''}>${esc(l)}</option>`).join('')}</select>`;
+        $('#f-goalsel').onchange=e=>goalChoice=e.target.value;
+      } else $('#f-goal').innerHTML='';
     };
     paint();
     sheet.querySelectorAll('[data-kind]').forEach(b=>b.onclick=()=>{
@@ -1088,6 +1310,16 @@ function opForm(op){
       if(tag) rec.tag = tag; else delete rec.tag;
       const i = db.ops.findIndex(o=>o.id===rec.id);
       if(i>=0) db.ops[i]=rec; else db.ops.push(rec);
+      // objectif de cagnotte lié
+      const src='op:'+rec.id; setAlloc(null, src, rec.month, {});
+      const pc=cat(rec.cat);
+      if(pc.kind==='cagnotte' && (pc.goals||[]).length && goalChoice && goalChoice!=='none'){
+        const A=Math.abs(rec.amount);
+        if(rec.amount<0){ const avail=Math.max(0, goalSaved(pc.id, goalChoice, null, src)); const take=round2(Math.min(A, avail));
+          if(take) setAlloc(pc.id, src, rec.month, {[goalChoice]:-take});
+          if(take<A-0.004) setTimeout(()=>toast(`${eur(A-take)} pris sur le non affecté (objectif insuffisant)`), 900);
+        } else setAlloc(pc.id, src, rec.month, goalChoice==='auto' ? autoSplit(pc.id, A, rec.month, src) : {[goalChoice]:A});
+      }
       // avance / dette liée
       db.debts = db.debts.filter(d=>d.opId!==rec.id);
       const person = $('#f-person').value.trim().slice(0,40);
@@ -1099,9 +1331,9 @@ function opForm(op){
     };
     $('#f-del') && ($('#f-del').onclick = ()=>{
       const idx = db.ops.findIndex(o=>o.id===op.id), removed = db.ops[idx];
-      const removedDebts = db.debts.filter(d=>d.opId===op.id);
-      db.ops.splice(idx,1); db.debts = db.debts.filter(d=>d.opId!==op.id); save(); closeSheet(); render();
-      toast(`« ${removed.name} » supprimée`, 'Annuler', ()=>{ db.ops.splice(Math.min(idx, db.ops.length), 0, removed); db.debts.push(...removedDebts); save(); render(); toast('Opération restaurée'); });
+      const removedDebts = db.debts.filter(d=>d.opId===op.id), removedAlloc = db.goalLedger.filter(e=>e.src==='op:'+op.id);
+      db.ops.splice(idx,1); db.debts = db.debts.filter(d=>d.opId!==op.id); db.goalLedger = db.goalLedger.filter(e=>e.src!=='op:'+op.id); save(); closeSheet(); render();
+      toast(`« ${removed.name} » supprimée`, 'Annuler', ()=>{ db.ops.splice(Math.min(idx, db.ops.length), 0, removed); db.debts.push(...removedDebts); db.goalLedger.push(...removedAlloc); save(); render(); toast('Opération restaurée'); });
     });
   });
 }
@@ -1172,6 +1404,8 @@ function catDetail(id){
   openSheet(`<h3>${ico(c,"md")} ${esc(c.name)} · ${monthLabel(m,true)}</h3>
     <div class="sumgrid num"><span>Prévu</span><span>${eur(b)}</span><span>Dépensé</span><span>${eur(sp)}</span>
     <span class="tot">Reste</span><span class="tot ${b-sp<0?'bad':''}">${eur(b-sp)}</span></div>
+    ${(()=>{ const pm=addMonth(m,-1), ly=addMonth(m,-12), a=sp, b2=catSpent(pm,id), y=catSpent(ly,id);
+      return (b2||y)?`<p class="small" style="margin:10px 0 0">📈 ${monthLabel(pm,true)} : ${eur(b2)} ${deltaHTML(pctDelta(a,b2))}${y?` · ${monthLabel(ly,true)} ${ly.slice(0,4)} : ${eur(y)} ${deltaHTML(pctDelta(a,y))}`:''}</p>`:''; })()}
     <button class="btn sec block" style="margin-top:12px" id="cd-budget">Modifier le budget prévu</button>
     <ul class="list" style="margin-top:10px">${list.map(o=>`<li class="row" data-op="${o.id}"><span class="grow"><span class="ellipsis" style="display:block">${esc(o.name)}</span><span class="small muted">${dateLabel(o.date)}</span></span><span class="num">${eur(o.amount)}</span></li>`).join('')||'<li class="muted">Aucune dépense.</li>'}</ul>
     <button class="btn block" style="margin-top:10px" id="cd-add">+ Ajouter une dépense ici</button>`,
@@ -1197,28 +1431,117 @@ function potDetail(id){
     <span class="tot">Solde aujourd'hui</span><span class="tot">${eur(potBalance(id, todayMonth()))}</span></div>
     <ul class="list" style="margin-top:10px">${moves.map(x=>`<li class="row" ${x.id?`data-op="${x.id}"`:x.kind==='v'?`data-m="${x.m}"`:'style="cursor:default"'}><span class="grow"><span class="ellipsis" style="display:block">${esc(x.name)}</span><span class="small muted">${x.kind?monthLabel(x.m):dateLabel(x.date)}</span></span><span class="num ${x.amount>0?'good':''}">${x.amount>0?'+':''}${eur(x.amount)}</span></li>`).join('')||'<li class="muted">Aucun mouvement depuis le départ.</li>'}</ul>
     ${old?`<p class="small muted">${old} dépenses plus anciennes sont dans l'historique (déjà incluses dans le solde de départ).</p>`:''}
-    ${(()=>{ const g=goalInfo(c); return g?`<div class="banner" style="margin-top:10px"><span class="grow">🎯 Objectif : <b class="num">${eur(c.goal)}</b>${c.goalDate?` pour ${monthLabel(c.goalDate)}`:''}<br><span class="small muted num">${g.left<=0?'Atteint 🎉':`Encore ${eur(g.left)}${g.perMonth?` · soit ${eur(g.perMonth)} par mois sur ${g.months} mois`:''}`}</span></span></div>`:''; })()}
-    <div class="actions"><button class="btn sec" id="pd-goal">${c.goal?"Modifier l'objectif":'🎯 Définir un objectif'}</button><button class="btn ghost" id="pd-start">Solde de départ</button></div>`,
+    <div class="card" style="background:var(--bg);margin-top:12px;box-shadow:none">
+      <div class="row between"><h2 style="margin:0">🎯 Objectifs</h2><button class="btn sec sm" id="pd-goal">+ Nouvel objectif</button></div>
+      ${(c.goals||[]).length?(c.goals.map(g=>{ const i=goalInfo(id,g); return `<div class="goalrow" data-goal="${g.id}">
+        <div class="row between"><b class="ellipsis">${esc(g.name)}</b><span class="num">${eur(i.saved)}${g.target?` / ${eur(g.target)}`:''}</span></div>
+        ${g.target?`<div class="bar"><i style="width:${i.pct}%;background:${i.done?'var(--good)':c.color}"></i></div>`:''}
+        <div class="small muted num" style="margin-top:3px">${i.done?'Atteint 🎉':g.target?`Encore ${eur(i.left)}${i.perMonth?` · ${eur(i.perMonth)}/mois sur ${i.months} mois (${monthLabel(g.date)})`:''}`:'Sans montant cible : reçoit sa part de chaque versement'}</div></div>`; }).join('')
+        + (()=>{ const u=unallocated(id); return `<div class="row between small" style="margin-top:10px"><span class="muted">${u>=0?'Non affecté':'⚠️ Plus affecté que le solde'}</span><b class="num">${eur(u)}</b></div>
+          ${u>=0.01?`<button class="btn ghost sm block" id="pd-spread" style="margin-top:8px">Répartir ${eur(u)} entre les objectifs</button>`:''}
+          ${c.goals.some(g=>g.target)?`<button class="btn sec sm block" id="pd-sim" style="margin-top:8px">🔮 Et si je versais plus (ou moins) ?</button>`:''}`; })())
+      :`<p class="small muted" style="margin:8px 0 0">Créez un ou plusieurs objectifs (ex. « Grèce », « Japon »). Chaque versement est réparti à parts égales entre les objectifs pas encore atteints, sauf si vous choisissez une autre répartition.</p>`}
+    </div>
+    <div class="actions"><button class="btn ghost" id="pd-start">Solde de départ</button></div>`,
   sheet=>{
     sheet.querySelector('#pd-goal').onclick = ()=>goalForm(c);
+    sheet.querySelector('#pd-sim')?.addEventListener('click',()=>simSheet(id));
+    sheet.querySelectorAll('[data-goal]').forEach(el=>el.onclick=()=>goalForm(c, c.goals.find(g=>g.id===el.dataset.goal)));
+    sheet.querySelector('#pd-spread')?.addEventListener('click',()=>{ const u=unallocated(id), m=todayMonth(); const map=autoSplit(id,u,m);
+      if(!Object.keys(map).length){ toast('Tous les objectifs sont déjà atteints'); return; }
+      setAlloc(id,'manual:'+uid(),m,map); save(); potDetail(id); render(); toast('Montant réparti'); });
     sheet.querySelector('#pd-start').onclick = ()=>numberSheet(`Solde de départ – ${c.name}`, s.startBalances[id]||0, v=>{ s.startBalances[id]=v; });
     sheet.querySelectorAll('[data-op]').forEach(li=>li.onclick=()=>opForm(db.ops.find(o=>o.id===li.dataset.op)));
-    sheet.querySelectorAll('[data-m]').forEach(li=>li.onclick=()=>{ const m=li.dataset.m; numberSheet(`Versement ${c.name} – ${monthLabel(m)}`, db.months[m].savings[id], v=>{ if(v) db.months[m].savings[id]=v; else delete db.months[m].savings[id]; }); });
+    sheet.querySelectorAll('[data-m]').forEach(li=>li.onclick=()=>savingSheet(id, li.dataset.m));
   });
 }
 
-function goalForm(c){
-  openSheet(`<h3>🎯 Objectif – ${esc(c.name)}</h3>
-    <label class="f">Montant à atteindre (€)</label><input class="inp amount num" id="g-amount" inputmode="decimal" value="${c.goal?String(c.goal).replace('.',','):''}" placeholder="Ex. 2000">
-    <label class="f">Pour quand ? (facultatif)</label><input class="inp" type="month" id="g-date" value="${c.goalDate||''}" min="${addMonth(todayMonth(),1)}">
-    <p class="small muted">Avec une date, l'application calcule combien verser chaque mois pour y arriver.</p>
-    <div class="actions">${c.goal?'<button class="btn danger" id="g-del">Retirer</button>':''}<button class="btn" id="g-ok">Enregistrer</button></div>`,
+function goalForm(c, g){
+  const isNew=!g; const now=todayMonth();
+  g = g ? {...g} : {id:'g'+uid(), name:'', target:0, date:''};
+  const saved = isNew ? 0 : goalSaved(c.id, g.id, now), free = unallocated(c.id);
+  openSheet(`<h3>🎯 ${isNew?'Nouvel objectif':'Objectif'} – ${esc(c.name)}</h3>
+    <label class="f">Nom</label><input class="inp" id="g-name" maxlength="60" value="${esc(g.name)}" placeholder="Ex. Vacances Grèce">
+    <div class="two"><div><label class="f">Montant visé (€)</label><input class="inp num" id="g-amount" inputmode="decimal" value="${g.target?String(g.target).replace('.',','):''}" placeholder="Ex. 1200"></div>
+      <div><label class="f">Pour quand ? (facultatif)</label><input class="inp" type="month" id="g-date" value="${g.date||''}" min="${addMonth(now,1)}"></div></div>
+    <label class="f">${isNew?'Déjà mis de côté pour cet objectif (€)':'Montant actuellement mis de côté (€)'}</label>
+    <input class="inp num" id="g-saved" inputmode="decimal" value="${saved?String(saved).replace('.',','):''}" placeholder="0">
+    <p class="small muted" style="margin:6px 0 0">Non affecté dans la cagnotte : ${eur(free)}. Sans montant visé, l'objectif reçoit simplement sa part de chaque versement.</p>
+    <div class="actions">${isNew?'':'<button class="btn danger" id="g-del">Supprimer</button>'}<button class="btn" id="g-ok">Enregistrer</button></div>`,
   sheet=>{
     const $=q=>sheet.querySelector(q);
-    $('#g-ok').onclick=()=>{ const v=round2(Math.abs(parseNum($('#g-amount').value))); if(!v){ toast('Indiquez un montant'); return; }
-      c.goal=v; c.goalDate=$('#g-date').value||''; c.goalReached=potBalance(c.id,todayMonth())>=v; save(); closeSheet(); render(); toast('Objectif enregistré'); };
-    $('#g-del')?.addEventListener('click',()=>{ delete c.goal; delete c.goalDate; save(); closeSheet(); render(); });
+    $('#g-ok').onclick=()=>{
+      const name=$('#g-name').value.trim().slice(0,60); if(!name){ toast('Donnez un nom à l\'objectif'); return; }
+      g.name=name; g.target=round2(Math.abs(parseNum($('#g-amount').value))); g.date=$('#g-date').value||'';
+      c.goals ||= []; const i=c.goals.findIndex(x=>x.id===g.id); if(i>=0) c.goals[i]={...c.goals[i], ...g}; else c.goals.push(g);
+      const want=round2(Math.abs(parseNum($('#g-saved').value))), delta=round2(want-saved);
+      if(Math.abs(delta)>=0.01) setAlloc(c.id,'manual:'+uid(),now,{[g.id]:delta});
+      save(); closeSheet(); render(); potDetail(c.id); toast(isNew?'Objectif créé':'Objectif enregistré');
+    };
+    $('#g-del')?.addEventListener('click',()=>{
+      const others=(c.goals||[]).filter(x=>x.id!==g.id);
+      const finish=(redistribute)=>{
+        c.goals=others;
+        db.goalLedger=db.goalLedger.filter(e=>!(e.pot===c.id && e.goal===g.id));
+        if(redistribute && saved>0){ const map=autoSplit(c.id,saved,now); setAlloc(c.id,'del:'+g.id,now,map); }
+        save(); closeSheet(); render(); potDetail(c.id); toast('Objectif supprimé');
+      };
+      if(saved<=0 || !others.length){
+        if(confirm(`Supprimer l'objectif « ${g.name} » ?${saved>0?` Les ${eur(saved)} restent dans la cagnotte (non affectés).`:''}`)) finish(false);
+        return;
+      }
+      openSheet(`<h3>Supprimer « ${esc(g.name)} »</h3><p>Cet objectif contient <b class="num">${eur(saved)}</b>. Que faire de cette somme ?</p>
+        <button class="btn block" id="gd-split">Répartir entre les autres objectifs</button><div style="height:8px"></div>
+        <button class="btn ghost block" id="gd-keep">La laisser dans la cagnotte (non affectée)</button><div style="height:8px"></div>
+        <button class="btn ghost block" id="gd-no">Annuler</button>
+        <p class="small muted">Si cet argent a été dépensé, enregistrez plutôt la dépense en choisissant la cagnotte et cet objectif.</p>`,
+      sh=>{ sh.querySelector('#gd-split').onclick=()=>finish(true); sh.querySelector('#gd-keep').onclick=()=>finish(false); sh.querySelector('#gd-no').onclick=()=>goalForm(c, c.goals.find(x=>x.id===g.id)); });
+    });
   });
+}
+
+/* Versement du mois dans une cagnotte, avec répartition entre objectifs (auto ou personnalisée) */
+function savingSheet(pot, m){
+  const c=cat(pot), md=ensureMonth(m), goals=c.goals||[], src='sav:'+m;
+  const current = md.savings[pot]||0;
+  const existing={}; for(const e of db.goalLedger) if(e.pot===pot && e.src===src) existing[e.goal]=(existing[e.goal]||0)+e.amount;
+  let custom=false;
+  openSheet(`<h3>${ico(c,'md')} Versement ${esc(c.name)} – ${monthLabel(m)}</h3>
+    <input class="inp amount num" id="s-amount" inputmode="decimal" value="${current?String(current).replace('.',','):''}" placeholder="0">
+    ${goals.length?`<div class="row between" style="margin-top:14px"><b class="small">Répartition entre les objectifs</b><button class="btn ghost sm" id="s-auto">Automatique</button></div>
+      <div id="s-split">${goals.map(g=>{ const i=goalInfo(pot,g); return `<div class="splitrow"><span class="small"><b>${esc(g.name)}</b><br><span class="muted num">${i.done?'atteint':g.target?eur(i.saved)+' / '+eur(g.target):eur(i.saved)}</span></span>
+        <input class="inp num" data-g="${g.id}" inputmode="decimal"></div>`; }).join('')}</div>
+      <p class="small muted num" id="s-rest" style="margin:8px 0 0"></p>`:''}
+    <div class="actions"><button class="btn ghost" id="s-no">Annuler</button><button class="btn" id="s-ok">Enregistrer</button></div>`,
+  sheet=>{
+    const $=q=>sheet.querySelector(q), ins=[...sheet.querySelectorAll('[data-g]')];
+    const fill=(map)=>ins.forEach(i=>i.value = map[i.dataset.g] ? String(round2(map[i.dataset.g])).replace('.',',') : '');
+    const rest=()=>{ if(!goals.length) return; const v=parseNum($('#s-amount').value), t=ins.reduce((a,i)=>a+parseNum(i.value),0);
+      $('#s-rest').textContent = `${custom?'Répartition personnalisée':'Répartition automatique (parts égales, surplus vers les objectifs non atteints)'} · non affecté : ${eur(v-t)}`;
+      $('#s-rest').classList.toggle('bad', v-t < -0.004); };
+    const auto=()=>{ custom=false; fill(autoSplit(pot, parseNum($('#s-amount').value), m, src)); rest(); };
+    if(Object.keys(existing).length){ fill(existing); const a=autoSplit(pot,current,m,src); custom=goals.some(g=>Math.abs((a[g.id]||0)-(existing[g.id]||0))>0.01); rest(); } else auto();
+    $('#s-amount').oninput=()=>{ if(!custom) auto(); else rest(); };
+    ins.forEach(i=>i.oninput=()=>{ custom=true; rest(); });
+    $('#s-auto')?.addEventListener('click', auto);
+    setTimeout(()=>{ $('#s-amount').focus(); $('#s-amount').select(); },50);
+    $('#s-no').onclick=closeSheet;
+    $('#s-ok').onclick=()=>{
+      const v=round2(Math.abs(parseNum($('#s-amount').value)));
+      const map={}; ins.forEach(i=>{ const x=round2(parseNum(i.value)); if(x) map[i.dataset.g]=x; });
+      if(Object.values(map).reduce((a,x)=>a+x,0) > v+0.004){ toast('La répartition dépasse le versement'); return; }
+      if(v) md.savings[pot]=v; else delete md.savings[pot];
+      setAlloc(pot, src, m, v ? (goals.length ? (custom ? map : autoSplit(pot,v,m,src)) : {}) : {});
+      save(); closeSheet(); render(); toast('Versement enregistré');
+    };
+  });
+}
+function backupPrompt(){
+  openSheet(`<h3>💾 Petite sauvegarde ?</h3>
+    <p>Le mois est clôturé : c'est le bon moment pour mettre vos données à l'abri (Drive, e-mail…).</p>
+    <p class="small muted">${db.lastBackup?`Dernière sauvegarde : ${new Date(db.lastBackup).toLocaleDateString('fr-FR')}`:'Aucune sauvegarde pour le moment.'}</p>
+    <div class="actions"><button class="btn ghost" id="bp-no">Plus tard</button><button class="btn" id="bp-ok">Sauvegarder</button></div>`,
+  sh=>{ sh.querySelector('#bp-no').onclick=closeSheet; sh.querySelector('#bp-ok').onclick=()=>{ closeSheet(); exportData(); }; });
 }
 function closeMonthSheet(){
   const m = curMonth, st = stats(m), md = st.md;
@@ -1239,15 +1562,16 @@ function closeMonthSheet(){
     sheet.querySelector('#cl-ok').onclick = ()=>{
       const pot = sheet.querySelector('#cl-pot')?.value;
       md.closeSavings ||= {};
-      if(pot) md.closeSavings[pot] = round2((md.closeSavings[pot]||0) + solde);
+      if(pot){ md.closeSavings[pot] = round2((md.closeSavings[pot]||0) + solde); setAlloc(pot,'close:'+m,m,autoSplit(pot,md.closeSavings[pot],m,'close:'+m)); }
       md.closed = true; save(); closeSheet(); animNext=true; render();
       if(solde>=0){ confetti(); toast('Mois clôturé dans le vert 🎉'); } else toast('Mois clôturé');
+      setTimeout(backupPrompt, solde>=0 ? 1800 : 600);
     };
   });
 }
 
-function recurringForm(r){
-  const isNew = !r;
+function recurringForm(r, fresh){
+  const isNew = !r || !!fresh;
   r = Object.assign({id:uid(), name:'', cat:'fixe', amount:0, day:1}, r||{});
   const options = [...cats('depense'), ...cats('cagnotte')];
   openSheet(`<h3>${isNew?'Nouvelle charge récurrente':'Charge récurrente'}</h3>
@@ -1279,7 +1603,8 @@ function categoryForm(c, kind){
     <label class="f">Emoji</label><div class="row"><span id="c-prev">${ico(c)}</span><input class="inp" id="c-emoji" maxlength="8" value="${esc(catEmoji(c))}" style="width:90px;text-align:center;font-size:20px"><span class="small muted">ou choisissez :</span></div>
     <div class="emojigrid" id="c-emojis">${EMOJI_CHOICES.map(e=>`<button type="button" data-emo="${e}">${e}</button>`).join('')}</div>
     <label class="f">Couleur</label><div class="chips" id="c-colors">${COLORS.map(col=>`<button type="button" class="chip ${col===c.color?'on':''}" data-col="${col}" aria-label="${col}"><span class="dot" style="background:${col};width:16px;height:16px"></span></button>`).join('')}</div>
-    ${!isNew && c.kind!=='revenu'?`<label class="row" style="margin-top:14px;gap:8px"><input type="checkbox" id="c-arch" ${c.archived?'checked':''}> Masquer (ne plus proposer à la saisie)</label>`:''}
+    ${c.kind==='depense'?`<label class="row" style="margin-top:14px;gap:8px"><input type="checkbox" id="c-week" ${c.weekly?'checked':''}> 📆 Suivre ce budget à la semaine</label>`:''}
+    ${!isNew && c.kind!=='revenu'?`<label class="row" style="margin-top:10px;gap:8px"><input type="checkbox" id="c-arch" ${c.archived?'checked':''}> Masquer (ne plus proposer à la saisie)</label>`:''}
     <div class="actions">${!isNew && !used && c.kind!=='revenu'?'<button class="btn danger" id="c-del">Supprimer</button>':''}<button class="btn" id="c-ok">Enregistrer</button></div>`,
   sheet=>{
     const $=s=>sheet.querySelector(s);
@@ -1291,6 +1616,7 @@ function categoryForm(c, kind){
       c.name=$('#c-name').value.trim(); if(!c.name){ toast('Nom requis'); return; }
       const em=$('#c-emoji').value.trim().slice(0,8); if(em) c.emoji=em; else delete c.emoji;
       if($('#c-arch')) c.archived=$('#c-arch').checked;
+      if($('#c-week')) { if($('#c-week').checked) c.weekly=true; else delete c.weekly; }
       const i=db.categories.findIndex(x=>x.id===c.id); if(i>=0) db.categories[i]=c; else db.categories.push(c);
       save(); closeSheet(); render();
     };
@@ -1365,7 +1691,7 @@ function showLock(){
   locked=true; closeSheet();
   const L=db.settings.lock; let pin='';
   const el=document.createElement('div'); el.id='lock';
-  el.innerHTML=`<img src="icons/${THEME_KEY}-192.png" alt=""><h2>${greeting()}</h2><div class="pindots">${'<i></i>'.repeat(L.len||4)}</div>
+  el.innerHTML=`<img src="icons/${THEME_KEY}-192.png" alt="" onerror="this.src='icon.svg'"><h2>${greeting()}</h2><div class="pindots">${'<i></i>'.repeat(L.len||4)}</div>
     <div class="keypad">${[1,2,3,4,5,6,7,8,9].map(n=>`<button data-k="${n}">${n}</button>`).join('')}
     <button class="txt" data-k="bio">${L.credId&&canBio()?'👆 Empreinte':''}</button><button data-k="0">0</button><button class="txt" data-k="del">⌫</button></div>
     <button class="btn ghost sm" data-k="forgot" style="margin-top:6px">Code oublié ?</button>`;
@@ -1492,14 +1818,18 @@ document.addEventListener('click', e=>{
     case 'recok': { e.stopPropagation(); const r=db.recurring.find(x=>x.id===id); db.ops.push(recurringOp(r,curMonth)); save(); render(); toast(`${r.name} validé`); break; }
     case 'recedit': { const r=db.recurring.find(x=>x.id===id); opForm(recurringOp(r,curMonth)); break; }
     case 'recall': { const m=curMonth; const due=pendingRecurring(m).filter(r=>recDue(r,m)); due.forEach(r=>db.ops.push(recurringOp(r,m))); save(); render(); toast(`${due.length} charges validées`); break; }
-    case 'saving': { const c=cat(id), md=ensureMonth(curMonth); numberSheet(`Versement ${c.name} – ${monthLabel(curMonth)}`, md.savings[id]||0, v=>{ if(v) md.savings[id]=v; else delete md.savings[id]; }, 'Montant mis de côté ce mois-ci.'); break; }
+    case 'saving': savingSheet(id, curMonth); break;
+    case 'recignore': (db.settings.dismissedRec ||= []).push(id); save(); render(); toast('Suggestion ignorée'); break;
+    case 'recadd': { const g=detectRecurring().find(x=>x.k===id); if(g) recurringForm({id:uid(), name:g.label, cat:g.cat, amount:g.amount, day:g.day}, true); break; }
     case 'close': closeMonthSheet(); break;
     case 'seeops': histFilter={q:'',month:'rolling',cat:'',tag:''}; view='ops'; render(); window.scrollTo(0,0); break;
     case 'reopen': { const md=ensureMonth(curMonth); const cs=Object.values(md.closeSavings||{}).reduce((a,v)=>a+v,0);
       if(cs && !confirm(`Rouvrir le mois annule le versement de clôture (${eur(cs)}) dans les cagnottes. Continuer ?`)) break;
+      for(const p of Object.keys(md.closeSavings||{})) setAlloc(p,'close:'+curMonth,curMonth,{});
       md.closed=false; delete md.closeSavings; save(); render(); break; }
     case 'potdetail': potDetail(id); break;
     case 'byear': bilanYear += +id; render(); break;
+    case 'topper': topPeriod=id; render(); break;
     case 'tagops': histFilter={q:'',month:'',cat:'',tag:decodeURIComponent(id)}; view='ops'; render(); window.scrollTo(0,0); break;
     case 'person': personSheet(decodeURIComponent(id)); break;
     case 'debtnew': debtForm(''); break;
@@ -1533,6 +1863,7 @@ document.addEventListener('click', e=>{
 });
 document.addEventListener('change', e=>{
   if(e.target.dataset?.actChange==='bilancat'){ bilanCat=e.target.value; render(); }
+  if(e.target.dataset?.actChange==='cmpmonth'){ cmpMonth=e.target.value; render(); }
 });
 document.addEventListener('pointerover', e=>{ const hit=e.target.closest?.('.hit[data-chart]'); if(hit && e.pointerType==='mouse') readout(hit.dataset.chart, +hit.dataset.i); });
 document.addEventListener('input', e=>{
@@ -1632,7 +1963,7 @@ render();
 if(lockSet()) showLock();
 else if(db && START_ACTION!=='add' && !matchMedia('(prefers-reduced-motion: reduce)').matches){
   const sp=document.createElement('div'); sp.id='splash';
-  sp.innerHTML=`<img src="icons/${THEME_KEY}-192.png" alt=""><b>${greeting()}</b><span>${todaySpentLine()}</span>`;
+  sp.innerHTML=`<img src="icons/${THEME_KEY}-192.png" alt="" onerror="this.src='icon.svg'"><b>${greeting()}</b><span>${todaySpentLine()}</span>`;
   document.body.appendChild(sp);
   const bye=()=>{ sp.style.opacity='0'; setTimeout(()=>sp.remove(), 450); };
   sp.onclick=bye; setTimeout(bye, 1100);

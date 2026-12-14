@@ -258,7 +258,7 @@ textarea.inp{resize:vertical;font:inherit}
    l'appareil. Rien n'est envoyé sur Internet.
    ===================================================================== */
 const KEY = 'budget-perso-v1';
-const APP_VERSION = 15;   // à augmenter à chaque nouvelle version (et dans version.txt)
+const APP_VERSION = 16;   // à augmenter à chaque nouvelle version (et dans version.txt)
 const MONTHS_FR = ['janvier','février','mars','avril','mai','juin','juillet','août','septembre','octobre','novembre','décembre'];
 const COLORS = ['#8a7f72','#b0683a','#b8892b','#4f8a5b','#7d5ba6','#b3557a','#a0526b','#3f6fa8','#3d8f86','#9a4f63','#36689e','#6b7280','#2f8fcf','#d0873a','#3a9b6a','#8c6bd1','#c45a5a'];
 
@@ -330,7 +330,7 @@ function validateImport(d){
   for(const o of d.ops||[]){ if(!ID.test(o.id)||!ID.test(o.cat)||!MON.test(o.month)||!DAY.test(o.date)||!num(o.amount)) bad('opération'); o.name=String(o.name||'').slice(0,120); if(o.recId && !ID.test(o.recId)) bad('opération'); if(o.splitId && !ID.test(o.splitId)) bad('opération'); }
   for(const r of d.recurring||[]){ if(!ID.test(r.id)||!ID.test(r.cat)||!num(r.amount)) bad('charge'); if(r.start&&!MON.test(r.start)||r.end&&!MON.test(r.end)) bad('charge'); r.name=String(r.name||'').slice(0,80); }
   for(const [k,md] of Object.entries(d.months||{})){ if(!MON.test(k)) bad('mois');
-    for(const o of [md.budgets||{}, md.savings||{}, md.closeSavings||{}, md.skipAdj||{}]) for(const [c,v] of Object.entries(o)) if(!ID.test(c)||!num(v)) bad('budget');
+    for(const o of [md.budgets||{}, md.savings||{}, md.closeSavings||{}, md.skipAdj||{}, md.extra||{}]) for(const [c,v] of Object.entries(o)) if(!ID.test(c)||!num(v)) bad('budget');
     if(md.skipped!=null && (!Array.isArray(md.skipped) || md.skipped.some(x=>!ID.test(x)))) bad('mois');
     if(md.memo!=null) md.memo=String(md.memo).slice(0,500); }
   for(const x of d.debts||[]){ if(!ID.test(x.id)||!DAY.test(x.date)||!num(x.amount)||(x.opId&&!ID.test(x.opId))) bad('avance'); x.person=String(x.person||'?').slice(0,40); x.label=String(x.label||'').slice(0,80); }
@@ -384,6 +384,17 @@ function tilesHTML(sm){
     <div class="tile"><b>${eur(sm.dep)}</b><span>dépensé</span></div>
     <div class="tile"><b class="${sm.tot<0?'bad':'good'}">${sm.tot>0?'+':''}${eur(sm.tot)}</b><span>total</span></div></div>`;
 }
+/* Budget d'une catégorie pour un mois.
+   Catégorie avec charges récurrentes (mois non clôturé) : total des charges prévues ce mois-là + montant en plus.
+   Sinon (ou mois clôturé) : budget saisi. */
+function hasRec(cid){ return db.recurring.some(r=>r.cat===cid) && cat(cid).kind==='depense'; }
+function recItems(m, cid){ return db.recurring.filter(r=>r.cat===cid && recActive(r,m)); }
+function recSum(m, cid){ return round2(recItems(m,cid).reduce((a,r)=>a+recAmount(r,m),0)); }
+function budgetOf(m, cid){
+  const md=db.months[m]; if(!md) return 0;
+  if(md.closed || !hasRec(cid)) return md.budgets?.[cid]||0;
+  return round2(recSum(m,cid) + (md.extra?.[cid]||0));
+}
 function ensureMonth(m){ return db.months[m] ||= {budgets:{}, savings:{}, closed:false}; }
 
 function stats(m){
@@ -395,7 +406,7 @@ function stats(m){
   }
   let prevu=0, reel=0, engage=0;
   for(const c of db.categories.filter(c=>c.kind==='depense')){
-    const b = md.budgets?.[c.id]||0, s = spent[c.id]||0;
+    const b = budgetOf(m, c.id), s = spent[c.id]||0;
     prevu+=b; reel+=s; engage += md.closed ? s : Math.max(b,s);
   }
   let savings=0; for(const v of Object.values(md.savings||{})) savings+=v;
@@ -695,8 +706,8 @@ function renderMonth(){
 
   // Catégories
   const rows = cats('depense').map(c=>{
-    const b = md.budgets[c.id]||0, sp = round2(st.spent[c.id]||0);
-    if(!b && !sp) return null;
+    const b = budgetOf(m, c.id), sp = round2(st.spent[c.id]||0);
+    if(!b && !sp && !hasRec(c.id)) return null;
     const rest = round2(b - sp), pct = b? Math.min(100, sp/b*100) : (sp?100:0);
     const col = rest<0 ? 'var(--bad)' : pct>85 ? 'var(--warn)' : c.color;
     // projection : catégories variables (sans charge récurrente), mois en cours
@@ -708,9 +719,9 @@ function renderMonth(){
     return `<li data-act="catdetail" data-id="${c.id}" class="catrow">${ico(c)}
       <div class="grow"><div class="row between"><b class="ellipsis">${esc(c.name)}</b><span class="num ${rest<0?'bad':''}" style="font-weight:700">${eur(rest)}</span></div>
       <div class="bar" style="margin-top:6px"><i style="width:${pct}%;background:${col}"></i></div>
-      <div class="meta num"><span>${eur(sp)} / ${eur(b)}</span><span>${rest<0?'dépassé':'restant'}</span></div>${proj}${(()=>{ const w=weekInfo(c,m,b); return w?`<div class="small num ${w.rest<0?'bad':'good'}" style="margin-top:2px">📆 Cette semaine (${w.start}–${w.end}) : ${w.rest<0?eur(-w.rest)+' de trop':eur(w.rest)+' restants'} sur ${eur(w.wb)}</div>`:''; })()}</div></li>`;
+      <div class="meta num"><span>${eur(sp)} / ${eur(b)}</span><span>${rest<0?'dépassé':'restant'}</span></div>${hasRec(c.id)&&!md.closed?(()=>{ const it=recItems(m,c.id); return `<div class="small muted ellipsis" style="margin-top:2px">🔁 ${it.length} charge${it.length>1?'s':''} : ${it.map(r=>esc(r.name)).join(', ')||'aucune ce mois-ci'}</div>`; })():''}${proj}${(()=>{ const w=weekInfo(c,m,b); return w?`<div class="small num ${w.rest<0?'bad':'good'}" style="margin-top:2px">📆 Cette semaine (${w.start}–${w.end}) : ${w.rest<0?eur(-w.rest)+' de trop':eur(w.rest)+' restants'} sur ${eur(w.wb)}</div>`:''; })()}</div></li>`;
   }).filter(Boolean);
-  const unused = cats('depense').filter(c=>!(md.budgets[c.id]) && !(st.spent[c.id]));
+  const unused = cats('depense').filter(c=>!budgetOf(m,c.id) && !(st.spent[c.id]) && !hasRec(c.id));
   h += `<div class="card"><h2>Budgets par catégorie</h2>
     <ul class="list">${rows.join('') || '<li class="muted">Aucun budget.</li>'}</ul>
     ${unused.length?`<button class="btn sec sm" data-act="addbudget" style="margin-top:8px">+ Budget pour une autre catégorie</button>`:''}</div>`;
@@ -844,19 +855,18 @@ function skipRec(rid, m){
   const amt=recAmount(r,m), md=ensureMonth(m);
   md.skipped ||= []; if(md.skipped.includes(rid)) return;
   md.skipped.push(rid); md.skipAdj ||= {};
-  const b=md.budgets[r.cat]||0, cut=round2(Math.min(b, amt)); // le budget de la catégorie baisse d'autant
-  if(cut>0){ md.budgets[r.cat]=round2(b-cut); md.skipAdj[rid]=cut; }
+  if(!hasRec(r.cat)){ const b=md.budgets[r.cat]||0, cut=round2(Math.min(b, amt)); if(cut>0){ md.budgets[r.cat]=round2(b-cut); md.skipAdj[rid]=cut; } }
   save(); render();
-  toast(`${r.name} annulé pour ${monthLabel(m,true)}`, 'Annuler', ()=>unskipRec(rid, m));
+  toast(`« ${r.name} » annulée pour ${monthLabel(m,true)}`, 'Annuler', ()=>unskipRec(rid, m));
 }
 function unskipRec(rid, m){
   const md=db.months[m]; if(!md?.skipped) return;
   md.skipped=md.skipped.filter(x=>x!==rid);
   const r=db.recurring.find(x=>x.id===rid), cut=md.skipAdj?.[rid]||0;
-  if(r && cut) md.budgets[r.cat]=round2((md.budgets[r.cat]||0)+cut);
+  if(r && cut && !hasRec(r.cat)) md.budgets[r.cat]=round2((md.budgets[r.cat]||0)+cut);
   if(md.skipAdj) delete md.skipAdj[rid];
   if(!md.skipped.length){ delete md.skipped; delete md.skipAdj; }
-  save(); render(); toast(`${r?r.name:'Charge'} rétablie pour ${monthLabel(m,true)}`);
+  save(); render(); toast(`« ${r?r.name:'Charge'} » rétablie pour ${monthLabel(m,true)}`);
 }
 function recDue(r, m){
   const t = todayMonth();
@@ -994,6 +1004,8 @@ function monthSpent(m){ // dépenses nettes des catégories de budget
   let t=0; for(const o of db.ops) if(o.month===m && cat(o.cat).kind==='depense') t-=o.amount; return round2(t);
 }
 function monthIncome(m){ let t=0; for(const o of db.ops) if(o.month===m && cat(o.cat).kind==='revenu') t+=o.amount; return round2(t); }
+function catSpentUntil(m, id, day){ const lim=`${m}-${String(day).padStart(2,'0')}`; let t=0; for(const o of db.ops) if(o.month===m && o.cat===id && o.date<=lim) t-=o.amount; return round2(t); }
+function monthSpentUntil(m, day){ let t=0; for(const c of db.categories) if(c.kind==='depense') t+=catSpentUntil(m,c.id,day); return round2(t); }
 function catSpent(m, id){ let t=0; for(const o of db.ops) if(o.month===m && o.cat===id) t-=o.amount; return round2(t); }
 function last12(){
   const now=todayMonth(); const all=[]; for(let i=11;i>=0;i--) all.push(addMonth(now,-i));
@@ -1072,7 +1084,7 @@ function forecast(n){
     if(md) last=m; else { virtual=true; const src=db.months[last]||{budgets:{},savings:{}}; md={budgets:{...src.budgets}, savings:{...src.savings}};
       for(const [p,v] of Object.entries(md.savings)) extra[p]=round2((extra[p]||0)+v); }
     const inc0=monthIncome(m), income=inc0||est;
-    const budgets=round2(cats('depense').reduce((a,c)=>a+(md.budgets?.[c.id]||0),0));
+    const budgets=round2(cats('depense').reduce((a,c)=>a+(hasRec(c.id) ? recSum(m,c.id)+(md.extra?.[c.id]||0) : (md.budgets?.[c.id]||0)),0));
     const savings=round2(Object.values(md.savings||{}).reduce((a,v)=>a+v,0));
     const pots=round2(cats('cagnotte').reduce((a,c)=>a+potBalance(c.id,m)+(extra[c.id]||0),0));
     out.push({m, income, incEst:!inc0, budgets, savings, reste:round2(income-budgets-savings), virtual, epargne:round2((db.settings.accountSavings||0)+pots), pots});
@@ -1142,7 +1154,7 @@ function renderBilan(){
   // 2. par catégorie, avec budget prévu
   const dc = cats('depense'); if(!dc.some(c=>c.id===bilanCat)) bilanCat = dc[0]?.id;
   if(bilanCat){
-    const cs = ms.map(m=>catSpent(m,bilanCat)), cb = ms.map(m=>db.months[m]?.budgets?.[bilanCat]||0), avg = round2(cs.reduce((a,v)=>a+v,0)/ms.length);
+    const cs = ms.map(m=>catSpent(m,bilanCat)), cb = ms.map(m=>budgetOf(m,bilanCat)), avg = round2(cs.reduce((a,v)=>a+v,0)/ms.length);
     CHART_DATA.c2 = {def: ms.length-1, text:i=>`<b>${monthLabel(ms[i])}</b> · ${eur(cs[i])} dépensés${cb[i]?` / ${eur(cb[i])} prévus`:''}`};
     h += `<div class="card"><h2>Par catégorie</h2>
       <select class="inp" data-act-change="bilancat" style="margin-bottom:8px">${dc.map(c=>`<option value="${c.id}" ${c.id===bilanCat?'selected':''}>${esc(c.name)}</option>`).join('')}</select>
@@ -1204,15 +1216,16 @@ function renderBilan(){
   // E. comparaison
   const cm = cmpMonth || (db.months[addMonth(now,-1)] ? addMonth(now,-1) : now);
   const prevM = addMonth(cm,-1), lyM = addMonth(cm,-12);
-  const cmpRows = dc.map(c=>({c, a:catSpent(cm,c.id), b:catSpent(prevM,c.id), y:catSpent(lyM,c.id)})).filter(x=>x.a||x.b||x.y);
-  const tA=monthSpent(cm), tB=monthSpent(prevM), tY=monthSpent(lyM);
+  const curCmp = cm===now, dd = new Date().getDate();
+  const cmpRows = dc.map(c=>({c, a:catSpent(cm,c.id), b:curCmp?catSpentUntil(prevM,c.id,dd):catSpent(prevM,c.id), y:curCmp?catSpentUntil(lyM,c.id,dd):catSpent(lyM,c.id)})).filter(x=>x.a||x.b||x.y);
+  const tA=monthSpent(cm), tB=curCmp?monthSpentUntil(prevM,dd):monthSpent(prevM), tY=curCmp?monthSpentUntil(lyM,dd):monthSpent(lyM);
   const cmpOpts = [...new Set(db.ops.map(o=>o.month))].filter(m=>m<=now).sort().reverse();
   h += `<div class="card"><h2>📈 Comparaison</h2>
     <select class="inp" data-act-change="cmpmonth" style="margin-bottom:8px">${cmpOpts.map(m=>`<option value="${m}" ${m===cm?'selected':''}>${monthLabel(m)}</option>`).join('')}</select>
     <table class="data"><tr><th>Catégorie</th><th>${monthLabel(cm,true).slice(0,4)}.</th><th>vs ${monthLabel(prevM,true).slice(0,4)}.</th><th>vs ${lyM.slice(0,4)}</th></tr>
       <tr><td><b>Total</b></td><td><b>${eur(tA)}</b></td><td>${deltaHTML(pctDelta(tA,tB))}</td><td>${deltaHTML(pctDelta(tA,tY))}</td></tr>
       ${cmpRows.map(x=>`<tr><td><span class="row" style="gap:6px">${ico(x.c,'sm')}${esc(x.c.name)}</span></td><td>${eur(x.a)}</td><td title="${eur(x.b)}">${deltaHTML(pctDelta(x.a,x.b))}</td><td title="${eur(x.y)}">${deltaHTML(pctDelta(x.a,x.y))}</td></tr>`).join('')}</table>
-    <p class="small muted" style="margin:8px 0 0">▲ en rouge : vous avez dépensé plus · ▼ en vert : moins. « — » : pas de données à comparer.${cm===now?' Le mois en cours n\'est pas terminé.':''}</p></div>`;
+    <p class="small muted" style="margin:8px 0 0">▲ en rouge : vous avez dépensé plus · ▼ en vert : moins. « — » : pas de données à comparer.${curCmp?` Mois en cours : comparé aux mêmes dates (du 1er au ${dd}).`:''}</p></div>`;
 
   // D. top des commerces
   const range = topPeriod==='month' ? [now,now] : topPeriod==='3m' ? [addMonth(now,-2),now] : [now.slice(0,4)+'-01', now];
@@ -1251,9 +1264,10 @@ function renderSettings(){
     <label class="row" style="margin-top:12px;gap:8px"><input type="checkbox" data-act="setanim" ${s.animations!==false?'checked':''}> Animations (flocons, feuilles, pétales…)</label>
   </div>`;
   h += `<div class="card"><div class="row between"><h2 style="margin:0">Charges récurrentes</h2><button class="btn sec sm" data-act="recnew">+ Ajouter</button></div>
-    <ul class="list" style="margin-top:6px">${db.recurring.sort((a,b)=>a.day-b.day).map(r=>`<li class="row" data-act="recsettings" data-id="${r.id}">
+    <ul class="list" style="margin-top:6px">${[...new Set(db.recurring.map(r=>r.cat))].map(cid=>{ const c=cat(cid), list=db.recurring.filter(r=>r.cat===cid).sort((a,b)=>a.day-b.day);
+      return `<li style="cursor:default;padding-bottom:4px"><div class="row between"><b class="small">${esc(catEmoji(c))} ${esc(c.name)}</b><span class="small muted num">${eur(recSum(todayMonth(),cid))} ce mois-ci</span></div></li>` + list.map(r=>`<li class="row" data-act="recsettings" data-id="${r.id}">
       ${ico(cat(r.cat),"md")}<span class="grow"><span class="ellipsis" style="display:block">${esc(r.name)}</span>
-      <span class="small muted">le ${r.day} · ${esc(cat(r.cat).name)}${r.start?` · dès ${monthLabel(r.start,true)} ${r.start.slice(0,4)}`:''}${r.end?` · jusqu'à ${monthLabel(r.end,true)} ${r.end.slice(0,4)}`:''}</span></span><span class="num">${eur(r.amount)}</span></li>`).join('')||'<li class="muted">Aucune.</li>'}</ul>
+      <span class="small muted">le ${r.day} · ${esc(cat(r.cat).name)}${r.start?` · dès ${monthLabel(r.start,true)} ${r.start.slice(0,4)}`:''}${r.end?` · jusqu'à ${monthLabel(r.end,true)} ${r.end.slice(0,4)}`:''}</span></span><span class="num">${eur(r.amount)}</span></li>`).join(''); }).join('')||'<li class="muted">Aucune.</li>'}</ul>
     <p class="small muted" style="margin:6px 0 0">Elles apparaissent chaque mois à valider, et leur total sert de budget à leur catégorie quand vous préparez un mois.</p></div>`;
   for(const [k,l] of kinds){
     const list = db.categories.filter(c=>c.kind===k);
@@ -1393,7 +1407,7 @@ function opForm(op){
     };
     // F. budget restant de la catégorie, avant / après cette dépense
     const oldAmt = isNew ? 0 : (db.ops.find(o=>o.id===op.id)?.amount||0);
-    const budgetLeft = (c, m, v)=>{ const b=db.months[m]?.budgets?.[c]||0; const sp=round2(catSpent(m,c) + (isNew?0:(db.ops.find(o=>o.id===op.id)?.cat===c && db.ops.find(o=>o.id===op.id)?.month===m ? oldAmt : 0)));
+    const budgetLeft = (c, m, v)=>{ const b=budgetOf(m,c); const sp=round2(catSpent(m,c) + (isNew?0:(db.ops.find(o=>o.id===op.id)?.cat===c && db.ops.find(o=>o.id===op.id)?.month===m ? oldAmt : 0)));
       return {b, before:round2(b-sp), after:round2(b-sp-v)}; };
     function budgetLine(){
       const el=$('#f-budget'); if(!el) return; const c=cat(op.cat);
@@ -1568,17 +1582,31 @@ function numberSheet(title, value, onSave, help){
 function catDetail(id){
   const m = curMonth, md = ensureMonth(m), c = cat(id);
   const list = db.ops.filter(o=>o.month===m && o.cat===id).sort((a,b)=>b.date.localeCompare(a.date));
-  const sp = round2(-list.reduce((a,o)=>a+o.amount,0)), b = md.budgets[id]||0;
+  const sp = round2(-list.reduce((a,o)=>a+o.amount,0)), b = budgetOf(m,id), auto = hasRec(id) && !md.closed;
+  const pend = new Set(pendingRecurring(m).map(r=>r.id));
   openSheet(`<h3>${ico(c,"md")} ${esc(c.name)} · ${monthLabel(m,true)}</h3>
     <div class="sumgrid num"><span>Prévu</span><span>${eur(b)}</span><span>Dépensé</span><span>${eur(sp)}</span>
     <span class="tot">Reste</span><span class="tot ${b-sp<0?'bad':''}">${eur(b-sp)}</span></div>
-    ${(()=>{ const pm=addMonth(m,-1), ly=addMonth(m,-12), a=sp, b2=catSpent(pm,id), y=catSpent(ly,id);
-      return (b2||y)?`<p class="small" style="margin:10px 0 0">📈 ${monthLabel(pm,true)} : ${eur(b2)} ${deltaHTML(pctDelta(a,b2))}${y?` · ${monthLabel(ly,true)} ${ly.slice(0,4)} : ${eur(y)} ${deltaHTML(pctDelta(a,y))}`:''}</p>`:''; })()}
-    <button class="btn sec block" style="margin-top:12px" id="cd-budget">Modifier le budget prévu</button>
+    ${(()=>{ const pm=addMonth(m,-1), ly=addMonth(m,-12), a=sp, cur=m===todayMonth(), d=new Date().getDate();
+      const b2=cur?catSpentUntil(pm,id,d):catSpent(pm,id), y=cur?catSpentUntil(ly,id,d):catSpent(ly,id), suf=cur?` au ${d}`:'';
+      return (b2||y)?`<p class="small" style="margin:10px 0 0">📈 ${monthLabel(pm,true)}${suf} : ${eur(b2)} ${deltaHTML(pctDelta(a,b2))}${y?` · ${monthLabel(ly,true)} ${ly.slice(0,4)}${suf} : ${eur(y)} ${deltaHTML(pctDelta(a,y))}`:''}</p>`:''; })()}
+    ${auto?`<div class="card" style="background:var(--bg);box-shadow:none;margin:12px 0 0;padding:12px">
+      <div class="row between"><b class="small">🔁 Charges prévues en ${monthLabel(m,true)}</b><b class="num small">${eur(recSum(m,id))}</b></div>
+      <ul class="list" style="margin-top:4px">${db.recurring.filter(r=>r.cat===id).sort((a,b)=>a.day-b.day).map(r=>{
+        const skip=md.skipped?.includes(r.id), act=recActive(r,m), out=!skip && !act;
+        const st = skip?'<span class="muted">annulée ce mois-ci</span>' : out?'<span class="muted">pas ce mois-ci</span>' : !pend.has(r.id)?'<span class="good">✓ payée</span>' : recDue(r,m)?'<span class="warn">à valider</span>':`<span class="muted">le ${r.day}</span>`;
+        return `<li class="row" style="cursor:default;${skip||out?'opacity:.55':''}"><span class="grow ellipsis small">${esc(r.name)}</span><span class="small">${st}</span><span class="num small" style="min-width:74px;text-align:right">${skip||out?'—':eur(recAmount(r,m))}</span></li>`; }).join('')}</ul>
+      ${md.extra?.[id]?`<div class="row between small" style="margin-top:6px"><span>➕ En plus des charges</span><b class="num">${eur(md.extra[id])}</b></div>`:''}
+      <p class="small muted" style="margin:6px 0 0">Le budget est calculé automatiquement à partir de ces charges.</p></div>`:''}
+    <button class="btn sec block" style="margin-top:12px" id="cd-budget">${auto?'➕ Montant en plus des charges':'Modifier le budget prévu'}</button>
+    ${auto?'<button class="btn ghost block" style="margin-top:8px" id="cd-rec">Gérer les charges récurrentes</button>':''}
     <ul class="list" style="margin-top:10px">${list.map(o=>`<li class="row" data-op="${o.id}"><span class="grow"><span class="ellipsis" style="display:block">${esc(o.name)}</span><span class="small muted">${dateLabel(o.date)}</span></span><span class="num">${eur(o.amount)}</span></li>`).join('')||'<li class="muted">Aucune dépense.</li>'}</ul>
     <button class="btn block" style="margin-top:10px" id="cd-add">+ Ajouter une dépense ici</button>`,
   sheet=>{
-    sheet.querySelector('#cd-budget').onclick = ()=>numberSheet(`Budget ${c.name} – ${monthLabel(m)}`, b, v=>{ if(v) md.budgets[id]=v; else delete md.budgets[id]; });
+    sheet.querySelector('#cd-budget').onclick = ()=> auto
+      ? numberSheet(`En plus des charges – ${c.name} (${monthLabel(m)})`, md.extra?.[id]||0, v=>{ md.extra ||= {}; if(v) md.extra[id]=v; else delete md.extra[id]; }, 'Montant prévu en plus des charges récurrentes de cette catégorie (ex. une dépense ponctuelle).')
+      : numberSheet(`Budget ${c.name} – ${monthLabel(m)}`, b, v=>{ if(v) md.budgets[id]=v; else delete md.budgets[id]; });
+    sheet.querySelector('#cd-rec')?.addEventListener('click',()=>{ closeSheet(); setView('reglages'); });
     sheet.querySelector('#cd-add').onclick = ()=>opForm({cat:id, month:m, date: m===todayMonth()?todayISO():`${m}-01`});
     sheet.querySelectorAll('[data-op]').forEach(li=>li.onclick=()=>opForm(db.ops.find(o=>o.id===li.dataset.op)));
   });
@@ -1713,7 +1741,7 @@ function backupPrompt(){
 }
 function closeMonthSheet(){
   const m = curMonth, st = stats(m), md = st.md;
-  const lines = cats('depense').map(c=>{ const b=md.budgets[c.id]||0, sp=round2(st.spent[c.id]||0); return (b||sp)?{c,b,sp,d:round2(b-sp)}:null; }).filter(Boolean);
+  const lines = cats('depense').map(c=>{ const b=budgetOf(m,c.id), sp=round2(st.spent[c.id]||0); return (b||sp)?{c,b,sp,d:round2(b-sp)}:null; }).filter(Boolean);
   const solde = st.soldeReel;
   const pots = cats('cagnotte');
   openSheet(`<h3>Clôturer ${monthLabel(m)}</h3>
@@ -1731,6 +1759,7 @@ function closeMonthSheet(){
       const pot = sheet.querySelector('#cl-pot')?.value;
       md.closeSavings ||= {};
       if(pot){ md.closeSavings[pot] = round2((md.closeSavings[pot]||0) + solde); setAlloc(pot,'close:'+m,m,autoSplit(pot,md.closeSavings[pot],m,'close:'+m)); }
+      for(const c of cats('depense')) if(hasRec(c.id)) md.budgets[c.id]=budgetOf(m,c.id); // budget figé à la clôture
       md.closed = true; save(); closeSheet(); animNext=true; render();
       if(solde>=0){ confetti(); toast('Mois clôturé dans le vert 🎉'); } else toast('Mois clôturé');
       setTimeout(backupPrompt, solde>=0 ? 1800 : 600);
@@ -1794,7 +1823,7 @@ function categoryForm(c, kind){
 
 function addBudgetSheet(){
   const m=curMonth, md=ensureMonth(m), st=stats(m);
-  const list = cats('depense').filter(c=>!md.budgets[c.id] && !st.spent[c.id]);
+  const list = cats('depense').filter(c=>!budgetOf(m,c.id) && !st.spent[c.id] && !hasRec(c.id));
   openSheet(`<h3>Ajouter un budget</h3><div class="chips">${list.map(c=>`<button class="chip" data-cat="${c.id}">${ico(c,'sm')}${esc(c.name)}</button>`).join('')}</div>`,
     sheet=>sheet.onclick=e=>{ const b=e.target.closest('[data-cat]'); if(!b) return; const c=cat(b.dataset.cat); numberSheet(`Budget ${c.name} – ${monthLabel(m)}`, 0, v=>{ if(v) md.budgets[c.id]=v; }); });
 }
@@ -1991,9 +2020,11 @@ function bankGuessCat(clean, amount){
   for(const r of db.recurring) if(Math.abs(r.amount-Math.abs(amount))<0.01 && amount<0) return r.cat;
   return amount>0 ? (cats('revenu')[0]?.id||'revenu') : (db.categories.find(c=>c.id==='autres')?.id || cats('depense')[0]?.id);
 }
-function isDuplicate(t){
+function isDuplicate(t, used){ // une saisie existante ne peut « absorber » qu'une seule ligne du relevé
   const d0=isoAdd(t.date,-4), d1=isoAdd(t.date,4);
-  return db.ops.some(o=>Math.abs(o.amount-t.amount)<0.01 && o.date>=d0 && o.date<=d1);
+  const o=db.ops.filter(o=>!used.has(o.id) && Math.abs(o.amount-t.amount)<0.01 && o.date>=d0 && o.date<=d1)
+    .sort((a,b)=>Math.abs(new Date(a.date)-new Date(t.date))-Math.abs(new Date(b.date)-new Date(t.date)))[0];
+  if(o){ used.add(o.id); return true; } return false;
 }
 async function bankImport(file){
   const text=decodeFile(await file.arrayBuffer());
@@ -2004,7 +2035,8 @@ async function bankImport(file){
   bankReview(tx, g, file.name);
 }
 function bankReview(tx, g, fname){
-  const items = tx.map(t=>{ const clean=bankClean(t.label); const c=bankGuessCat(clean, t.amount); const dup=isDuplicate(t);
+  const used=new Set();
+  const items = tx.map(t=>{ const clean=bankClean(t.label); const c=bankGuessCat(clean, t.amount); const dup=isDuplicate(t, used);
     return {...t, clean, cat:c, dup, on:!dup}; }).sort((a,b)=>b.date.localeCompare(a.date));
   const allCats = [...cats('depense'), ...cats('cagnotte'), ...cats('revenu')];
   const colSel = (key,label)=> g ? `<label class="small muted">${label}<select class="inp" data-col="${key}" style="padding:6px">${key!=='label'&&key!=='date'?'<option value="-1">—</option>':''}${g.header.map((h,i)=>`<option value="${i}" ${g.map[key]===i?'selected':''}>${esc(h||('Colonne '+(i+1)))}</option>`).join('')}</select></label>` : '';

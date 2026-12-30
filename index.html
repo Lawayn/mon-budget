@@ -284,7 +284,7 @@ textarea.inp{resize:vertical;font:inherit}
    l'appareil. Rien n'est envoyé sur Internet.
    ===================================================================== */
 const KEY = 'budget-perso-v1';
-const APP_VERSION = 20;   // à augmenter à chaque nouvelle version (et dans version.txt)
+const APP_VERSION = 22;   // à augmenter à chaque nouvelle version (et dans version.txt)
 const MONTHS_FR = ['janvier','février','mars','avril','mai','juin','juillet','août','septembre','octobre','novembre','décembre'];
 const COLORS = ['#8a7f72','#b0683a','#b8892b','#4f8a5b','#7d5ba6','#b3557a','#a0526b','#3f6fa8','#3d8f86','#9a4f63','#36689e','#6b7280','#2f8fcf','#d0873a','#3a9b6a','#8c6bd1','#c45a5a'];
 
@@ -300,20 +300,20 @@ const DEFAULT_DB = () => ({
     {id:'c_eco',name:'Économie',kind:'cagnotte',color:'#3a9b6a'},
     {id:'revenu',name:'Revenus',kind:'revenu',color:'#2e9d5b'},
   ],
-  ops:[], months:{}, recurring:[], debts:[],
+  ops:[], months:{}, recurring:[], debts:[], goalLedger:[],
   settings:{startMonth:todayMonth(), startBalances:{}, accountSavings:0, loanTotal:0, loanStart:'', loanMonthly:0, loanMonths:0, loanLast:0, loanDay:5, savingsPot:'c_eco', salaryCutoffDay:20, theme:'auto', mode:'auto', animations:true},
 });
 
 let db = null;
 let view = 'mois';
 let curMonth = todayMonth();
-let histFilter = {q:'', month:'rolling', cat:'', tag:''};
+let histFilter = {q:'', month:'rolling', cat:'', tag:'', from:'', to:'', min:'', max:'', kind:'', person:'', bank:''}, advOpen=false;
 
 /* ---------- utilitaires ---------- */
 function todayISO(){ const d=new Date(); return `${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}-${String(d.getDate()).padStart(2,'0')}`; }
 function todayMonth(){ return todayISO().slice(0,7); }
 function addMonth(m, n){ let [y,mo]=m.split('-').map(Number); mo+=n; while(mo>12){mo-=12;y++} while(mo<1){mo+=12;y--} return `${y}-${String(mo).padStart(2,'0')}`; }
-function monthLabel(m, short){ const [y,mo]=m.split('-').map(Number); const n=MONTHS_FR[mo-1]; return short? n : `${n.charAt(0).toUpperCase()+n.slice(1)} ${y}`; }
+function monthLabel(m, short){ const [y,mo]=String(m||'').split('-').map(Number); const n=MONTHS_FR[mo-1]||'?'; return short? n : `${n.charAt(0).toUpperCase()+n.slice(1)} ${y}`; }
 function dateLabel(iso){ const [y,m,d]=iso.split('-').map(Number); return new Date(y,m-1,d).toLocaleDateString('fr-FR',{day:'numeric',month:'short'}); }
 const nf = new Intl.NumberFormat('fr-FR',{style:'currency',currency:'EUR'});
 function eur(v){ return nf.format(Math.round((v||0)*100)/100); }
@@ -344,17 +344,80 @@ function load(){
   try{ const raw=localStorage.getItem(KEY); if(raw) db=JSON.parse(raw); }catch(e){ db=null; }
 }
 function save(){
-  try{ localStorage.setItem(KEY, JSON.stringify(db)); }
+  const json=JSON.stringify(db);
+  try{ localStorage.setItem(KEY, json); }
   catch(e){ alert("Impossible d'enregistrer sur cet appareil : "+e.message); }
+  histTrack(json);
   checkGoals();
 }
+/* ---------- historique des 20 dernières modifications (IndexedDB, sur ce téléphone) ---------- */
+const HIST={db:null, prev:null, pend:null, timer:null, label:null, MAX:20};
+const reqP=r=>new Promise((res,rej)=>{ r.onsuccess=()=>res(r.result); r.onerror=()=>rej(r.error); });
+function histOpen(){ return HIST.db ||= new Promise((res,rej)=>{ const r=indexedDB.open('budget-historique',1); r.onupgradeneeded=()=>r.result.createObjectStore('h',{keyPath:'t'}); r.onsuccess=()=>res(r.result); r.onerror=()=>rej(r.error); }); }
+async function histAdd(e){ try{ const d=await histOpen(), st=d.transaction('h','readwrite').objectStore('h'); st.put(e); const keys=await reqP(st.getAllKeys()); for(const k of keys.slice(0, Math.max(0, keys.length-HIST.MAX))) st.delete(k); }catch(x){} }
+async function histList(){ const d=await histOpen(); return (await reqP(d.transaction('h').objectStore('h').getAll())).sort((a,b)=>b.t-a.t); }
+function histClear(){ HIST.prev=null; HIST.pend=null; clearTimeout(HIST.timer); try{ indexedDB.deleteDatabase('budget-historique'); }catch(x){} HIST.db=null; }
+function histTrack(json){
+  if(HIST.prev===null){ HIST.prev=json; return; }
+  if(json===HIST.prev) return;
+  if(!HIST.pend) HIST.pend={before:HIST.prev, t:Date.now()};
+  HIST.prev=json; clearTimeout(HIST.timer); HIST.timer=setTimeout(histFlush, 1200);
+}
+function histFlush(){
+  clearTimeout(HIST.timer); const p=HIST.pend; HIST.pend=null; if(!p) return;
+  let label; try{ label=describeChange(JSON.parse(p.before), db); }catch(x){ label='Modification'; }
+  if(label) histAdd({t:p.t, label, data:p.before});
+}
+addEventListener('pagehide', histFlush); document.addEventListener('visibilitychange', ()=>{ if(document.hidden) histFlush(); });
+function describeChange(a, b){
+  if(HIST.label){ const l=HIST.label; HIST.label=null; return l; }
+  if(!a || !b) return 'Modification';
+  const J=JSON.stringify, parts=[], one=o=>`${o.name} ${eur(o.amount)}`;
+  const A=new Map((a.ops||[]).map(o=>[o.id,o])), B=new Map((b.ops||[]).map(o=>[o.id,o]));
+  const add=b.ops.filter(o=>!A.has(o.id)), del=a.ops.filter(o=>!B.has(o.id)), chg=b.ops.filter(o=>A.has(o.id) && J(A.get(o.id))!==J(o));
+  if(add.length) parts.push(add.length===1?`Ajout : ${one(add[0])}`:`${add.length} opérations ajoutées`);
+  if(del.length) parts.push(del.length===1?`Suppression : ${one(del[0])}`:`${del.length} opérations supprimées`);
+  if(chg.length) parts.push(chg.length===1?`Modification : ${one(chg[0])}`:`${chg.length} opérations modifiées`);
+  const ms=[...new Set([...Object.keys(a.months||{}),...Object.keys(b.months||{})])].sort().filter(m=>J(a.months[m])!==J(b.months[m]));
+  for(const m of ms.slice(0,1)){ const x=a.months[m], y=b.months[m], L=`${monthLabel(m)}`;
+    if(!x) parts.push(`${L} préparé`); else if(!y) parts.push(`${L} supprimé`);
+    else if(!x.closed && y.closed) parts.push(`${L} clôturé`); else if(x.closed && !y.closed) parts.push(`${L} rouvert`);
+    else if(J(x.skipped)!==J(y.skipped)) parts.push(`Charge annulée/rétablie (${monthLabel(m,true)})`);
+    else if(J(x.savings)!==J(y.savings)) parts.push(`Versements de ${L} modifiés`);
+    else if(J(x.budgets)!==J(y.budgets)) parts.push(`Budgets de ${L} modifiés`);
+    else if(!add.length && !del.length && !chg.length) parts.push(`${L} modifié`); }
+  if(J(a.recurring)!==J(b.recurring)) parts.push('Charges récurrentes modifiées');
+  if(J(a.categories)!==J(b.categories)) parts.push('Catégories / cagnottes modifiées');
+  if(J(a.debts)!==J(b.debts) && !add.length && !del.length && !chg.length) parts.push('Avances & dettes modifiées');
+  if(!parts.length && J(a.goalLedger)!==J(b.goalLedger)) parts.push('Répartition entre objectifs modifiée');
+  if(!parts.length){ const T=['recapSeen','calOpen','lastBankImport','recon','backupSnooze']; const strip=st=>{ const c={...(st||{})}; T.forEach(k=>delete c[k]); return J(c); };
+    if(strip(a.settings)!==strip(b.settings)) parts.push(J(a.settings?.livrets)!==J(b.settings?.livrets)?'Soldes des livrets mis à jour':'Réglages modifiés'); }
+  return parts.slice(0,2).join(' · ') || null;
+}
+function agoLabel(t){ const d=new Date(t), now=new Date(), hm=d.toLocaleTimeString('fr-FR',{hour:'2-digit',minute:'2-digit'});
+  const day=x=>new Date(x.getFullYear(),x.getMonth(),x.getDate()).getTime(), diff=Math.round((day(now)-day(d))/864e5);
+  return diff===0?`aujourd'hui à ${hm}`:diff===1?`hier à ${hm}`:`${d.toLocaleDateString('fr-FR',{weekday:'long', day:'numeric', month:'long'})} à ${hm}`; }
+async function historySheet(){
+  histFlush(); await new Promise(r=>setTimeout(r,60));
+  const list=await histList().catch(()=>[]);
+  openSheet(`<h3>🕘 Historique des modifications</h3>
+    <p class="small muted" style="margin-top:0">Vos ${HIST.MAX} dernières modifications, gardées uniquement sur ce téléphone. « Annuler » remet l'application dans l'état d'avant la modification choisie, ce qui annule aussi celles faites après.</p>
+    ${list.length?`<ul class="list">${list.map((e,i)=>`<li class="row" style="cursor:default"><span class="grow"><span style="display:block">${esc(e.label)}</span><span class="small muted">${agoLabel(e.t)}</span></span><button class="btn ${i?'ghost':'sec'} sm" data-hr="${e.t}">Annuler</button></li>`).join('')}</ul>`
+      : emptyState('Aucune modification enregistrée pour le moment.')}`,
+  sh=>{ sh.addEventListener('click', ev=>{ const b=ev.target.closest('[data-hr]'); if(!b) return;
+    const e=list.find(x=>x.t===+b.dataset.hr), n=list.filter(x=>x.t>=e.t).length;
+    if(!confirm(`Revenir à l'état d'avant « ${e.label} » (${agoLabel(e.t)}) ?${n>1?`\n\nLes ${n} dernières modifications seront annulées.`:''}\n\nVous pourrez annuler ce retour en arrière depuis l'historique.`)) return;
+    let data; try{ data=normalize(validateImport(JSON.parse(e.data))); }catch(x){ alert('Retour impossible : '+x.message); return; }
+    HIST.label=`Retour en arrière (avant « ${e.label} »)`; db=data; syncPendingAllocs(); save(); histFlush(); HIST.label=null;
+    closeSheet(); render(); toast('Retour en arrière effectué ✓'); }); });
+}
 function validateImport(d){
-  const ID=/^[\w-]{1,64}$/, MON=/^\d{4}-\d{2}$/, DAY=/^\d{4}-\d{2}-\d{2}$/, COL=/^#[0-9a-fA-F]{3,8}$/;
+  const ID=/^[\w-]{1,64}$/, MON=/^\d{4}-(0[1-9]|1[0-2])$/, DAY=/^\d{4}-(0[1-9]|1[0-2])-(0[1-9]|[12]\d|3[01])$/, COL=/^#[0-9a-fA-F]{3,8}$/;
   const bad = w=>{ throw new Error('fichier invalide ('+w+')'); };
   const num = v=>typeof v==='number' && isFinite(v);
   for(const c of d.categories||[]){ if(c.emoji!=null) c.emoji=String(c.emoji).slice(0,8); if(!ID.test(c.id)) bad('catégorie'); if(!['depense','cagnotte','revenu'].includes(c.kind)) bad('type'); if(!COL.test(c.color||'')) c.color='#999999'; c.name=String(c.name||'').slice(0,80); }
-  for(const o of d.ops||[]){ if(!ID.test(o.id)||!ID.test(o.cat)||!MON.test(o.month)||!DAY.test(o.date)||!num(o.amount)) bad('opération'); o.name=String(o.name||'').slice(0,120); if(o.recId && !ID.test(o.recId)) bad('opération'); if(o.splitId && !ID.test(o.splitId)) bad('opération'); if(o.raw!=null) o.raw=String(o.raw).slice(0,160); }
-  for(const r of d.recurring||[]){ if(!ID.test(r.id)||!ID.test(r.cat)||!num(r.amount)) bad('charge'); if(r.start&&!MON.test(r.start)||r.end&&!MON.test(r.end)) bad('charge'); r.name=String(r.name||'').slice(0,80); }
+  for(const o of d.ops||[]){ if(!ID.test(o.id)||!ID.test(o.cat)||!MON.test(o.month)||!DAY.test(o.date)||!num(o.amount)) bad('opération'); o.name=String(o.name||'').slice(0,120); if(o.recId && !ID.test(o.recId)) bad('opération'); if(o.splitId && !ID.test(o.splitId)) bad('opération'); if(o.raw!=null) o.raw=String(o.raw).slice(0,160); if(o.bank!=null) o.bank=!!o.bank; }
+  for(const r of d.recurring||[]){ if(!ID.test(r.id)||!ID.test(r.cat)||!num(r.amount)) bad('charge'); if(r.changes!=null){ if(!Array.isArray(r.changes)||r.changes.some(c=>!MON.test(c.from)||!num(c.amount))) bad('charge'); r.changes=r.changes.slice(0,24).map(c=>({from:c.from, amount:c.amount})); } if(r.start&&!MON.test(r.start)||r.end&&!MON.test(r.end)) bad('charge'); r.name=String(r.name||'').slice(0,80); }
   for(const [k,md] of Object.entries(d.months||{})){ if(!MON.test(k)) bad('mois');
     for(const o of [md.budgets||{}, md.savings||{}, md.closeSavings||{}, md.skipAdj||{}, md.extra||{}]) for(const [c,v] of Object.entries(o)) if(!ID.test(c)||!num(v)) bad('budget');
     if(md.skipped!=null && (!Array.isArray(md.skipped) || md.skipped.some(x=>!ID.test(x)))) bad('mois');
@@ -366,11 +429,21 @@ function validateImport(d){
     for(const g of c.goals||[]){ if(!ID.test(g.id)||(g.target!=null&&!num(g.target))||(g.date&&!MON.test(g.date))) bad('objectif'); g.name=String(g.name||'').slice(0,60); } }
   for(const e of d.goalLedger||[]){ if(!ID.test(e.id)||!ID.test(e.pot)||!ID.test(e.goal)||!num(e.amount)||!MON.test(e.month)||typeof e.src!=='string') bad('objectif'); e.src=e.src.slice(0,80); }
   const st=d.settings||{};
-  if(st.startMonth && !MON.test(st.startMonth) || st.loanStart && !MON.test(st.loanStart)) bad('réglages');
+  if(st.loanStart && !MON.test(st.loanStart)) bad('réglages');
   for(const [c,v] of Object.entries(st.startBalances||{})) if(!ID.test(c)||!num(v)) bad('cagnotte');
   for(const e of st.loanSchedule||[]) if(!DAY.test(e.d)||!num(e.pay)||!num(e.rest)) bad('échéancier');
   if(st.recapSeen!=null && typeof st.recapSeen!=='object') delete st.recapSeen;
+  if(st.recon!=null && !(st.recon && DAY.test(st.recon.from) && DAY.test(st.recon.to) && Array.isArray(st.recon.ids) && st.recon.ids.every(x=>ID.test(x)))) delete st.recon;
+  if(st.livrets!=null){ if(typeof st.livrets!=='object' || Array.isArray(st.livrets)) delete st.livrets; else { const L={}; for(const [k,v] of Object.entries(st.livrets).slice(0,12)){ if(!Array.isArray(v)) continue; const e=v.filter(x=>x && DAY.test(x.d) && num(x.bal)).slice(-60).map(x=>({d:x.d, bal:x.bal})); if(e.length) L[String(k).slice(0,40)]=e; } st.livrets=L; } }
+  if(st.backupEvery!=null && ![0,7,14,30].includes(st.backupEvery)) st.backupEvery=7;
+  if(st.backupSnooze!=null && !DAY.test(st.backupSnooze)) delete st.backupSnooze;
   if(st.lock && (typeof st.lock.pinHash!=='string' || typeof st.lock.salt!=='string')) delete st.lock;
+  const clampN=(v,a,b,def)=>{ v=Number(v); return isFinite(v)?Math.min(b,Math.max(a,v)):def; };
+  for(const r of d.recurring||[]) r.day=Math.round(clampN(r.day,1,31,1));
+  st.salaryCutoffDay=Math.round(clampN(st.salaryCutoffDay??20,1,31,20)); st.loanDay=Math.round(clampN(st.loanDay??5,1,31,5));
+  for(const k of ['loanMonths','loanMonthly','loanLast','loanTotal','loanRestStart','accountSavings']) if(st[k]!=null) st[k]=clampN(st[k],-1e9,1e9,0);
+  if(st.startMonth!=null && !MON.test(st.startMonth)) delete st.startMonth;
+  if(st.loanName!=null) st.loanName=String(st.loanName).slice(0,60);
   if(st.firstName!=null) st.firstName=String(st.firstName).slice(0,30);
   if(st.bankRules!=null){ if(typeof st.bankRules!=='object') st.bankRules={}; for(const [k,v] of Object.entries(st.bankRules)) if(!ID.test(v)||k.length>80) delete st.bankRules[k]; }
   if(st.dismissedRec!=null) st.dismissedRec = Array.isArray(st.dismissedRec) ? st.dismissedRec.map(x=>String(x).slice(0,80)) : [];
@@ -381,6 +454,8 @@ function normalize(d){
   d.categories ||= []; d.ops ||= []; d.months ||= {}; d.recurring ||= []; d.debts ||= []; d.goalLedger ||= [];
   d.settings = Object.assign(DEFAULT_DB().settings, d.settings||{});
   d.settings.startBalances ||= {};
+  if(!/^\d{4}-(0[1-9]|1[0-2])$/.test(d.settings.startMonth||'')) d.settings.startMonth=todayMonth();
+  for(const md of Object.values(d.months)){ md.budgets ||= {}; md.savings ||= {}; }
   d.migrations ||= [];
   for(const c of d.categories) if(c.goal){ // ancien objectif unique → liste d'objectifs
     const g={id:'g'+uid(), name:c.name, target:c.goal, date:c.goalDate||''}; c.goals=[...(c.goals||[]), g];
@@ -395,7 +470,8 @@ function normalize(d){
 function monthData(m){ return db.months[m]; }
 /* 1 mois glissant : du même jour le mois dernier (+1 j) jusqu'à aujourd'hui */
 function rollingRange(){
-  const t=new Date(); const from=new Date(t.getFullYear(), t.getMonth()-1, t.getDate()+1);
+  const t=new Date(), dimPrev=new Date(t.getFullYear(), t.getMonth(), 0).getDate();
+  const from=new Date(t.getFullYear(), t.getMonth()-1, Math.min(t.getDate(), dimPrev)+1);
   const iso=d=>`${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}-${String(d.getDate()).padStart(2,'0')}`;
   return {from:iso(from), to:todayISO()};
 }
@@ -749,8 +825,10 @@ function renderMonth(){
     <h1>${monthLabel(m)}${md.closed?' <span class="pill">clôturé</span>':''}</h1>
     <button class="iconbtn" data-act="next" aria-label="Mois suivant">›</button></header>`;
 
-  const days = db.lastBackup ? Math.floor((Date.now()-new Date(db.lastBackup))/864e5) : null;
-  if(days===null || days>30) h += `<div class="banner"><span class="grow">${days===null?'Aucune sauvegarde faite pour le moment.':`Dernière sauvegarde il y a ${days} jours.`}</span><button class="btn sm" data-act="export">Sauvegarder</button></div>`;
+  const days = db.lastBackup ? Math.floor((Date.now()-new Date(db.lastBackup))/864e5) : null, every=db.settings.backupEvery??7;
+  if(every && (days===null || days>=every) && !(db.settings.backupSnooze && db.settings.backupSnooze>todayISO()))
+    h += `<div class="banner"><span class="grow">💾 <b>Sauvegarde ${every===7?'de la semaine':every===14?'de la quinzaine':'du mois'}</b><br><span class="small">${days===null?'Aucune sauvegarde faite pour le moment.':`Dernière il y a ${days} jour${days>1?'s':''}.`} Un geste : choisissez Drive dans le menu de partage.</span></span>
+      <span class="col" style="gap:6px;display:flex;flex-direction:column"><button class="btn sm" data-act="export">Sauvegarder</button><button class="btn ghost sm" data-act="backuplater">Plus tard</button></span></div>`;
 
   if(!exists){
     const src = previousMonthWithData(m);
@@ -889,7 +967,7 @@ function previousMonthWithData(m){
   const keys = Object.keys(db.months).filter(k=>k<m).sort();
   return keys.pop();
 }
-function prepareMonth(m){
+function prepareMonth(m, silent){
   const src = previousMonthWithData(m);
   const md = ensureMonth(m);
   if(src){ md.budgets = {...db.months[src].budgets}; md.savings = {...db.months[src].savings}; }
@@ -898,7 +976,7 @@ function prepareMonth(m){
   for(const r of db.recurring) if(recActive(r,m)) sums[r.cat]=(sums[r.cat]||0)+recAmount(r,m);
   for(const [c,v] of Object.entries(sums)) md.budgets[c]=round2(v);
   for(const pot of Object.keys(md.savings||{})) syncMonthAlloc(pot, m);
-  save(); render(); toast(`${monthLabel(m)} préparé`);
+  if(silent) return; save(); render(); toast(`${monthLabel(m)} préparé`);
 }
 /* Prêt : remboursé = somme des mensualités enregistrées */
 function loanPaidCount(upTo){ return db.ops.filter(o=>o.recId==='loan' && (!upTo||o.month<=upTo)).length; }
@@ -921,7 +999,8 @@ function recActive(r, m){
 function recAmount(r, m){
   if(r.id==='loan' && sched()){ const e=schedEntry(m); if(e) return e.pay; }
   if(r.id==='loan'){ const s=db.settings; if(s.loanLast && loanPaidCount(addMonth(m,-1)) === (s.loanMonths||0)-1) return s.loanLast; }
-  return r.amount;
+  let a=r.amount; for(const c of [...(r.changes||[])].sort((x,y)=>x.from.localeCompare(y.from))) if(c.from<=m) a=c.amount;
+  return a;
 }
 function loanLeftAmount(upTo){
   const s=db.settings, n=loanMonthsLeft(upTo); if(!n) return 0;
@@ -954,6 +1033,7 @@ function pendingRecurring(m){
 /* Annuler une charge récurrente pour un seul mois (elle reste prévue les mois suivants) */
 function skipRec(rid, m){
   const r=db.recurring.find(x=>x.id===rid); if(!r) return;
+  if(!db.months[m]) prepareMonth(m, true);
   const amt=recAmount(r,m), md=ensureMonth(m);
   md.skipped ||= []; if(md.skipped.includes(rid)) return;
   md.skipped.push(rid); md.skipAdj ||= {};
@@ -974,7 +1054,8 @@ function recDue(r, m){
   const t = todayMonth();
   if(m < t) return true;
   if(m > t) return false;
-  return (r.day||1) <= new Date().getDate();
+  const dim=new Date(+m.slice(0,4), +m.slice(5,7), 0).getDate();
+  return Math.min(r.day||1, dim) <= new Date().getDate();
 }
 function recurringOp(r, m){
   const [y,mo] = m.split('-').map(Number);
@@ -1017,6 +1098,7 @@ function renderPots(){
     <div class="big num" style="font-size:26px">${eur((s.accountSavings||0)+ecoBal)}</div>
     <div class="sumgrid num small" style="margin-top:8px"><span class="muted">Épargne de base sur le compte</span><span>${eur(s.accountSavings)}</span>
     ${ecoPot?`<span class="muted">+ cagnotte ${esc(ecoPot.name)}</span><span>${eur(ecoBal)}</span>`:''}</div></div>`;
+  h += livretsCard();
   if(sched()){
     const pret = cats('cagnotte').find(c=>/pr[eê]t/i.test(c.name));
     const saved = pret ? potBalance(pret.id, now) : 0;
@@ -1074,16 +1156,36 @@ function renderOps(){
   const f = histFilter;
   const months = [...new Set(db.ops.map(o=>o.month))].sort().reverse();
   const q = f.q.trim().toLowerCase();
-  const list = db.ops.filter(o=>(!f.month||(f.month==='rolling'?inRolling(o):o.month===f.month))&&(!f.cat||o.cat===f.cat)&&(!f.tag||o.tag===f.tag)&&(!q||o.name.toLowerCase().includes(q)||String(Math.abs(o.amount)).replace('.',',').startsWith(q.replace('.',','))))
+  const range=f.from||f.to, mn=f.min?Math.abs(parseNum(f.min)):0, mx=f.max?Math.abs(parseNum(f.max)):0;
+  const pOps = f.person ? new Set(db.debts.filter(d=>d.person===f.person).map(d=>d.opId)) : null;
+  const pSplit = pOps ? new Set(db.ops.filter(o=>o.splitId && pOps.has(o.id)).map(o=>o.splitId)) : null;
+  const advN = ['from','to','min','max','kind','person','bank'].filter(k=>f[k]).length - (f.from&&f.to?1:0) - (f.min&&f.max?1:0);
+  const advOk = o=>{ const k=cat(o.cat).kind, A=Math.abs(o.amount);
+    if(f.from && o.date<f.from || f.to && o.date>f.to) return false;
+    if(mn && A<mn-0.004 || mx && A>mx+0.004) return false;
+    if(f.kind==='depense' && !(k==='depense' && o.amount<0) || f.kind==='rembours' && !(o.amount>0 && k!=='revenu') || f.kind==='revenu' && k!=='revenu' || f.kind==='cagnotte' && k!=='cagnotte') return false;
+    if(pOps && !pOps.has(o.id) && !(o.splitId && pSplit.has(o.splitId))) return false;
+    if(f.bank==='ok' && !(o.bank||o.imported) || f.bank==='no' && (o.bank||o.imported) || f.bank==='imp' && !o.imported) return false;
+    return true; };
+  const list = db.ops.filter(o=>(range||!f.month||(f.month==='rolling'?inRolling(o):o.month===f.month))&&advOk(o)&&(!f.cat||o.cat===f.cat)&&(!f.tag||o.tag===f.tag)&&(!q||o.name.toLowerCase().includes(q)||String(Math.abs(o.amount)).replace('.',',').startsWith(q.replace('.',','))))
     .sort((a,b)=>b.date.localeCompare(a.date) || b.id.localeCompare(a.id));
   let h = `<header class="top"><button class="iconbtn" data-act="bankimport" aria-label="Importer un relevé bancaire" title="Importer un relevé bancaire">🏦</button><h1>Opérations</h1><button class="iconbtn gear" data-act="settings" aria-label="Réglages">⚙️</button></header>
     <input class="inp" type="search" placeholder="Rechercher (libellé ou montant)…" value="${esc(f.q)}" data-filter="q">
     <div class="two" style="margin:8px 0 12px">
-      <select class="inp" data-filter="month"><option value="rolling" ${f.month==='rolling'?'selected':''}>1 mois glissant</option><option value="" ${f.month===''?'selected':''}>Tous les mois</option>${months.map(m=>`<option value="${m}" ${f.month===m?'selected':''}>${monthLabel(m)}</option>`).join('')}</select>
+      <select class="inp" data-filter="month" ${range?'disabled title="Période personnalisée"':''}><option value="rolling" ${f.month==='rolling'?'selected':''}>1 mois glissant</option><option value="" ${f.month===''?'selected':''}>Tous les mois</option>${months.map(m=>`<option value="${m}" ${f.month===m?'selected':''}>${monthLabel(m)}</option>`).join('')}</select>
       <select class="inp" data-filter="cat"><option value="">Toutes catégories</option>${db.categories.map(c=>`<option value="${c.id}" ${f.cat===c.id?'selected':''}>${esc(c.name)}</option>`).join('')}</select>
     </div>
-    ${allTags().length?`<select class="inp" data-filter="tag" style="margin:-4px 0 12px"><option value="">🏷️ Tous les événements</option>${allTags().map(t=>`<option value="${esc(t)}" ${f.tag===t?'selected':''}>${esc(t)}</option>`).join('')}</select>`:''}`;
-  if(!list.length) return h + `<div class="card">${emptyState(f.q||f.cat||f.tag?'Aucune opération ne correspond.':'Aucune opération sur cette période.', '<button class="btn sm" data-act="add">+ Ajouter</button>')}</div>`;
+    ${allTags().length?`<select class="inp" data-filter="tag" style="margin:-4px 0 12px"><option value="">🏷️ Tous les événements</option>${allTags().map(t=>`<option value="${esc(t)}" ${f.tag===t?'selected':''}>${esc(t)}</option>`).join('')}</select>`:''}
+    <div class="row" style="gap:8px;margin:-4px 0 12px"><button class="btn ${advN?'sec':'ghost'} sm" data-act="advfilters">🔎 Recherche avancée${advN?` (${advN})`:''} ${advOpen?'▴':'▾'}</button>${advN?'<button class="btn ghost sm" data-act="advclear">Effacer les filtres</button>':''}</div>
+    ${advOpen?`<div class="card" style="padding:12px 14px">
+      <div class="two"><div><label class="f" style="margin-top:0">Du</label><input class="inp" type="date" data-filterc="from" value="${f.from}"></div><div><label class="f" style="margin-top:0">Au</label><input class="inp" type="date" data-filterc="to" value="${f.to}"></div></div>
+      <div class="two"><div><label class="f">Montant min (€)</label><input class="inp num" inputmode="decimal" data-filterc="min" value="${esc(f.min)}" placeholder="0"></div><div><label class="f">Montant max (€)</label><input class="inp num" inputmode="decimal" data-filterc="max" value="${esc(f.max)}" placeholder="∞"></div></div>
+      <div class="two"><div><label class="f">Type</label><select class="inp" data-filterc="kind">${[['','Tous'],['depense','Dépenses'],['rembours','Remboursements'],['revenu','Revenus'],['cagnotte','Cagnottes']].map(([v,l])=>`<option value="${v}" ${f.kind===v?'selected':''}>${l}</option>`).join('')}</select></div>
+      <div><label class="f">Relevé bancaire</label><select class="inp" data-filterc="bank">${[['','Toutes'],['ok','✓ Pointées'],['no','Non pointées'],['imp','Importées']].map(([v,l])=>`<option value="${v}" ${f.bank===v?'selected':''}>${l}</option>`).join('')}</select></div></div>
+      ${db.debts.length?`<label class="f">Personne</label><select class="inp" data-filterc="person"><option value="">Tout le monde</option>${[...new Set(db.debts.map(d=>d.person))].sort().map(p=>`<option value="${esc(p)}" ${f.person===p?'selected':''}>${esc(p)}</option>`).join('')}</select>`:''}
+      ${range?'<p class="small muted" style="margin:8px 0 0">Période personnalisée : le choix du mois est ignoré.</p>':''}</div>`:''}`;
+  h += reconCard();
+  if(!list.length) return h + `<div class="card">${emptyState(advN||f.q||f.cat||f.tag?'Aucune opération ne correspond.':'Aucune opération sur cette période.', '<button class="btn sm" data-act="add">+ Ajouter</button>')}</div>`;
   const sm = opsSummary(list);
   h += `<div class="card">${tilesHTML(sm)}<p class="small muted num" style="margin:8px 0 0;text-align:center">Revenus ${eur(sm.rev)}${sm.pot?` · dont ${eur(sm.pot)} pris sur les cagnottes`:''}</p></div>`;
   let cur='', out='';
@@ -1092,7 +1194,7 @@ function renderOps(){
     if(o.date.slice(0,7)!==cur){ if(cur) out+='</ul></div>'; cur=o.date.slice(0,7); out+=`<div class="mhead">${monthLabel(cur)}</div><div class="card" style="padding:4px 16px"><ul class="list">`; }
     const c = cat(o.cat);
     out += `<li class="row" data-act="editop" data-id="${o.id}">${ico(c,"md")}
-      <span class="grow"><span class="ellipsis" style="display:block">${esc(o.name)}</span><span class="small muted">${dateLabel(o.date)} · ${esc(c.name)}${o.month!==o.date.slice(0,7)?` · budget de ${monthLabel(o.month,true)}`:''}${o.amount>0&&c.kind!=='revenu'?' · remboursement':''}${o.splitId?' · ✂️ partagé':''}${o.imported?' · 🏦':''}${o.tag?` · 🏷️ ${esc(o.tag)}`:''}${db.debts.some(d=>d.opId===o.id)?` · 👥 ${esc(db.debts.find(d=>d.opId===o.id).person)}`:''}</span></span>
+      <span class="grow"><span class="ellipsis" style="display:block">${esc(o.name)}</span><span class="small muted">${dateLabel(o.date)} · ${esc(c.name)}${o.month!==o.date.slice(0,7)?` · budget de ${monthLabel(o.month,true)}`:''}${o.amount>0&&c.kind!=='revenu'?' · remboursement':''}${o.bank||o.imported?' · <span title="Pointée sur le relevé">✓</span>':''}${o.splitId?' · ✂️ partagé':''}${o.imported?' · 🏦':''}${o.tag?` · 🏷️ ${esc(o.tag)}`:''}${db.debts.some(d=>d.opId===o.id)?` · 👥 ${esc(db.debts.find(d=>d.opId===o.id).person)}`:''}</span></span>
       <span class="num ${o.amount>0?'good':''}" style="font-weight:600">${o.amount>0?'+':''}${eur(o.amount)}</span></li>`;
   }
   out += '</ul></div>';
@@ -1109,6 +1211,8 @@ function yearStats(y){
   const ops=db.ops.filter(o=>o.month.startsWith(Y) && o.month<=now), K=o=>cat(o.cat).kind;
   const dep=ops.filter(o=>K(o)==='depense'), rev=ops.filter(o=>K(o)==='revenu'), pot=ops.filter(o=>K(o)==='cagnotte');
   const sum=l=>round2(l.reduce((a,o)=>a+o.amount,0));
+  const MC={}; for(const o of ops){ (MC[o.month] ||= {})[o.cat]=((MC[o.month]||{})[o.cat]||0)-o.amount; }
+  const cs=(m,c)=>round2(MC[m]?.[c]||0);
   const spent=round2(-sum(dep)), income=sum(rev), diff=round2(income-spent), rate=income>0?diff/income:0;
   const mSp=months.map(m=>m<=now?monthSpent(m):0), mInc=months.map(m=>m<=now?monthIncome(m):0);
   const lastData=months.filter(m=>m<=now && ops.some(o=>o.month===m)).pop();
@@ -1131,13 +1235,13 @@ function yearStats(y){
   const days=new Set(depExp.map(o=>o.date)), sortedDays=[...days].sort(); let streak=0, cur=0;
   const lastOp=ops.reduce((a,o)=>o.date>a?o.date:a,'');
   if(sortedDays.length){ const end=[todayISO(),`${Y}-12-31`,lastOp].sort()[0]; for(let d=sortedDays[0]; d<=end; d=isoAdd(d,1)){ cur=days.has(d)?0:cur+1; if(cur>streak) streak=cur; } }
-  const weeks=[...Array(53)].map(()=>0); for(const o of depExp){ const [yy,mm,dd]=o.date.split('-').map(Number); if(yy!==+Y) continue; const doy=(new Date(yy,mm-1,dd)-new Date(yy,0,1))/864e5; weeks[Math.min(52,Math.floor(doy/7))]-=o.amount; }
+  const weeks=[...Array(53)].map(()=>0); for(const o of depExp){ const [yy,mm,dd]=o.date.split('-').map(Number); if(yy!==+Y) continue; const doy=(new Date(yy,mm-1,dd)-new Date(yy,0,1))/864e5; weeks[Math.min(52,Math.floor(Math.round(doy)/7))]-=o.amount; }
   const bakery=depExp.filter(o=>/boulang/i.test(o.name)), restos=depExp.filter(o=>o.cat==='resto'), small=depExp.filter(o=>-o.amount<5);
   const aboCats=new Set(db.categories.filter(c=>c.id==='abo'||/abonnement/i.test(c.name)).map(c=>c.id)), aboG={};
   for(const o of depExp) if(aboCats.has(o.cat)){ const lbl=cleanName(o.name)||o.name, k=normName(lbl).replace(/[^a-z0-9]/g,'')||lbl; (aboG[k] ||= {k:lbl, v:0}); aboG[k].v=round2(aboG[k].v-o.amount); }
   const subs=Object.values(aboG).sort((a,b)=>b.v-a.v);
   const pvr=db.categories.filter(c=>c.kind==='depense' && c.id!=='aclasser').map(c=>{ const ms=dataMonths.filter(m=>budgetOf(m,c.id)>0); if(!ms.length) return null;
-    const over=ms.filter(m=>catSpent(m,c.id)>budgetOf(m,c.id)+0.004).length, margin=round2(ms.reduce((a,m)=>a+budgetOf(m,c.id)-catSpent(m,c.id),0)/ms.length);
+    const over=ms.filter(m=>cs(m,c.id)>budgetOf(m,c.id)+0.004).length, margin=round2(ms.reduce((a,m)=>a+budgetOf(m,c.id)-cs(m,c.id),0)/ms.length);
     return {c, n:ms.length, over, margin}; }).filter(Boolean).sort((a,b)=>b.over-a.over||a.margin-b.margin);
   const seasons=SEASONS.map(([n,e,ms])=>({n,e,v:round2(ms.reduce((a,mo)=>a+mSp[mo-1],0))})).filter(x=>x.v>0).sort((a,b)=>b.v-a.v);
   const savings=dataMonths.map(m=>({m, v:round2((db.settings.accountSavings||0)+cats('cagnotte').reduce((a,c)=>a+potBalanceAt(c.id,m),0))}));
@@ -1153,7 +1257,7 @@ function yearStats(y){
     : rate>=0.3 ? {e:'🐿️',n:"L'écureuil",d:'Tu mets de côté plus de 30 % de ce que tu gagnes.'}
     : share('resto')+share('loisir')>0.12 ? {e:'🍽️',n:"L'épicurienne",d:'Les bons moments passent avant tout (et tu as bien raison).'}
     : {e:'🛒',n:'La gourmande organisée',d:'Des courses régulières et un budget tenu.'};
-  const overNone=dataMonths.some(m=>!db.categories.some(c=>c.kind==='depense' && budgetOf(m,c.id)>0 && catSpent(m,c.id)>budgetOf(m,c.id)+0.004));
+  const overNone=dataMonths.some(m=>!db.categories.some(c=>c.kind==='depense' && budgetOf(m,c.id)>0 && cs(m,c.id)>budgetOf(m,c.id)+0.004));
   const noResto=dataMonths.some(m=>!depExp.some(o=>o.month===m && o.cat==='resto'));
   const subsTot=round2(subs.reduce((a,x)=>a+x.v,0));
   const badges=[
@@ -1171,7 +1275,7 @@ function yearStats(y){
   if(topVar) challenges.push({e:catEmoji(topVar.c), t:`−10 % de ${topVar.c.name}`, d:`soit environ ${eur(topVar.v/nd*0.9)} par mois au lieu de ${eur(topVar.v/nd)}`});
   if(restoPM>=1){ const mx=Math.max(1,Math.round(restoPM)-1); challenges.push({e:'🍽️', t:`${mx} resto${mx>1?'s':''} par mois maximum`, d:`tu en as fait ${restos.length} cette année (${restoPM.toFixed(1).replace('.',',')} par mois)`}); }
   const worst=pvr.find(x=>x.over>0); if(worst) challenges.push({e:catEmoji(worst.c), t:`Tenir le budget ${worst.c.name}`, d:`dépassé ${worst.over} mois sur ${worst.n} cette année`});
-  challenges.push({e:'🐷', t:`Viser ${Math.min(60,Math.round(rate*100)+3)} % d'épargne`, d:`cette année : ${Math.round(rate*100)} %`});
+  challenges.push({e:'🐷', t:`Viser ${Math.min(60,Math.max(5,Math.round(rate*100)+3))} % d'épargne`, d:`cette année : ${Math.round(rate*100)} %`});
   if(subs.length) challenges.push({e:'📺', t:'Faire le tri dans les abonnements', d:`${subs.length} abonnement${subs.length>1?'s':''} · ${eur(subsTot)} par an`});
   // année précédente
   let prev=null; if(new Set(db.ops.filter(o=>o.month.startsWith(String(+Y-1))).map(o=>o.month)).size>=3){ const P=String(+Y-1), pops=db.ops.filter(o=>o.month.startsWith(P)), pdep=pops.filter(o=>K(o)==='depense'), prev_sp=round2(-sum(pdep)), prev_in=sum(pops.filter(o=>K(o)==='revenu'));
@@ -1283,7 +1387,7 @@ function storySlides(st){
     <div class="chiprow">${on.map(b=>`<span>${b.e} ${b.n}</span>`).join('')}</div>${off[0]?`<p style="margin-top:12px">Encore à débloquer : <b>${off[0].e} ${off[0].n}</b>…</p>`:''}`]);
   S.push(['s2',`<small>Et maintenant ?</small><div class="em">🥂</div><div class="mid">Cap sur ${Y+1}</div>
     <div class="chiprow" style="flex-direction:column;align-items:flex-start">${st.challenges.slice(0,3).map(c=>`<span>${c.e} ${esc(c.t)}</span>`).join('')}</div>
-    <div class="row" style="gap:8px;margin-top:auto"><button class="btn sm" data-act="shareimg" data-id="1" style="background:#fff;color:#222">Partager l'image</button><button class="btn sm ghost" data-act="storyclose" style="color:#fff;border-color:rgba(255,255,255,.5)">Fermer</button></div>`]);
+    <div class="row" style="gap:8px;margin-top:auto"><button class="btn sm" data-act="shareimg" data-id="1" data-y="${Y}" style="background:#fff;color:#222">Partager l'image</button><button class="btn sm ghost" data-act="storyclose" style="color:#fff;border-color:rgba(255,255,255,.5)">Fermer</button></div>`]);
   return S;
 }
 function openStory(y){
@@ -1603,7 +1707,7 @@ function renderSettings(){
     <ul class="list" style="margin-top:6px">${[...new Set(db.recurring.map(r=>r.cat))].map(cid=>{ const c=cat(cid), list=db.recurring.filter(r=>r.cat===cid).sort((a,b)=>a.day-b.day);
       return `<li style="cursor:default;padding-bottom:4px"><div class="row between"><b class="small">${esc(catEmoji(c))} ${esc(c.name)}</b><span class="small muted num">${eur(recSum(todayMonth(),cid))} ce mois-ci</span></div></li>` + list.map(r=>`<li class="row" data-act="recsettings" data-id="${r.id}">
       ${ico(cat(r.cat),"md")}<span class="grow"><span class="ellipsis" style="display:block">${esc(r.name)}</span>
-      <span class="small muted">le ${r.day} · ${esc(cat(r.cat).name)}${r.start?` · dès ${monthLabel(r.start,true)} ${r.start.slice(0,4)}`:''}${r.end?` · jusqu'à ${monthLabel(r.end,true)} ${r.end.slice(0,4)}`:''}</span></span><span class="num">${eur(r.amount)}</span></li>`).join(''); }).join('')||'<li class="muted">Aucune.</li>'}</ul>
+      <span class="small muted">le ${r.day} · ${esc(cat(r.cat).name)}${r.start?` · dès ${monthLabel(r.start,true)} ${r.start.slice(0,4)}`:''}${r.end?` · jusqu'à ${monthLabel(r.end,true)} ${r.end.slice(0,4)}`:''}${(()=>{ const nx=(r.changes||[]).filter(c=>c.from>todayMonth()).sort((a,b)=>a.from.localeCompare(b.from))[0]; return nx?` · <b>📈 ${eur(nx.amount)} dès ${monthLabel(nx.from,true)}</b>`:''; })()}</span></span><span class="num">${eur(recAmount(r,todayMonth()))}</span></li>`).join(''); }).join('')||'<li class="muted">Aucune.</li>'}</ul>
     <p class="small muted" style="margin:6px 0 0">Elles apparaissent chaque mois à valider, et leur total sert de budget à leur catégorie quand vous préparez un mois.</p></div>`;
   for(const [k,l] of kinds){
     const list = db.categories.filter(c=>c.kind===k);
@@ -1627,9 +1731,11 @@ function renderSettings(){
   h += `<div class="card"><h2>Mes données</h2>
     <p class="small muted" style="margin-top:0">Vos données sont stockées seulement dans ce navigateur. Faites une sauvegarde régulièrement (elle vous sert aussi à passer de l'ordinateur au téléphone).</p>
     <p class="small">${db.lastBackup?`Dernière sauvegarde : ${new Date(db.lastBackup).toLocaleDateString('fr-FR')}`:'Aucune sauvegarde pour le moment.'}</p>
+    <label class="f" style="margin-top:0">Rappel de sauvegarde</label><select class="inp" data-act-change="backupevery" style="margin-bottom:10px">${[[7,'Chaque semaine'],[14,'Toutes les 2 semaines'],[30,'Chaque mois'],[0,'Jamais']].map(([v,l])=>`<option value="${v}" ${(db.settings.backupEvery??7)===v?'selected':''}>${l}</option>`).join('')}</select>
     <button class="btn block" data-act="export">Sauvegarder (Drive, e-mail…)</button><div style="height:8px"></div>
     <button class="btn ghost block" data-act="exportdl">Télécharger le fichier</button><div style="height:8px"></div>
     <button class="btn ghost block" data-act="import">Importer une sauvegarde</button><div style="height:8px"></div>
+    <button class="btn ghost block" data-act="history">🕘 Historique des modifications</button><div style="height:8px"></div>
     <button class="btn ghost block" data-act="bankimport">🏦 Importer un relevé bancaire (PDF, CSV, OFX, QIF)</button><div style="height:8px"></div>
     <button class="btn danger block" data-act="wipe">Tout effacer</button></div>
     <p class="small muted" style="text-align:center">${db.ops.length} opérations · ${Object.keys(db.months).length} mois</p>
@@ -1739,6 +1845,8 @@ function opForm(op){
           <select class="inp" id="f-goalsel">${opts.map(([v,l])=>`<option value="${v}" ${v===goalChoice?'selected':''}>${esc(l)}</option>`).join('')}</select>`;
         $('#f-goalsel').onchange=e=>goalChoice=e.target.value;
       } else $('#f-goal').innerHTML='';
+      // la répartition d'un ticket ne concerne que les dépenses
+      const sb=$('#f-splitbtn'); if(sb){ sb.hidden = kind!=='depense'; if(kind!=='depense' && splitOn){ splitOn=false; $('#f-split').hidden=true; $('#f-cats').hidden=false; sb.textContent='✂️ Répartir entre plusieurs catégories'; } }
       budgetLine();
     };
     // F. budget restant de la catégorie, avant / après cette dépense
@@ -1805,8 +1913,10 @@ function opForm(op){
         const rows=splitRows.filter(r=>r.amount>0), t=round2(rows.reduce((a,r)=>a+r.amount,0));
         if(rows.length<2){ toast('Indiquez au moins 2 montants'); return; }
         if(Math.abs(t-Math.abs(v))>0.005){ toast(`La répartition (${eur(t)}) ≠ montant (${eur(Math.abs(v))})`); return; }
-        const sid=uid(), name=($('#f-name').value.trim()||'Achat').slice(0,120), date=$('#f-date').value||todayISO();
-        for(const r of rows){ checkOver(r.cat, month0, r.amount); const o={id:uid(), date, name, amount:-r.amount, cat:r.cat, month:month0, splitId:sid}; if(tag) o.tag=tag; db.ops.push(o); }
+        const sid=uid(), name=($('#f-name').value.trim()||'Achat').slice(0,120), date=$('#f-date').value||todayISO(); let firstId=null;
+        for(const r of rows){ checkOver(r.cat, month0, r.amount); const o={id:uid(), date, name, amount:-r.amount, cat:r.cat, month:month0, splitId:sid}; if(tag) o.tag=tag; db.ops.push(o); firstId ||= o.id; }
+        const person=$('#f-person').value.trim().slice(0,40);
+        if(person){ const part=Math.abs(parseNum($('#f-part').value)) || Math.abs(v); db.debts.push({id:uid(), person, date, label:name, opId:firstId, amount:round2(part)}); }
         save(); closeSheet(); render(); toast(alerts[0] || `Enregistré en ${rows.length} parties`); return;
       }
       if(kind==='depense' && cat(op.cat).kind==='depense') checkOver(op.cat, month0, Math.abs(v));
@@ -1816,6 +1926,10 @@ function opForm(op){
       if(tag) rec.tag = tag; else delete rec.tag;
       const i = db.ops.findIndex(o=>o.id===rec.id);
       if(i>=0) db.ops[i]=rec; else db.ops.push(rec);
+      // prix d'une charge récurrente qui change
+      const rr0 = i<0 && rec.recId && rec.recId!=='loan' && db.recurring.find(x=>x.id===rec.recId);
+      if(rr0 && Math.abs(Math.abs(rec.amount)-recAmount(rr0, rec.month))>0.004 && confirm(`« ${rr0.name} » passe de ${eur(recAmount(rr0, rec.month))} à ${eur(Math.abs(rec.amount))}.\n\nAppliquer ce nouveau prix à partir de ${monthLabel(rec.month)} (les mois suivants seront budgétés à ce prix) ?`)){
+        rr0.changes=(rr0.changes||[]).filter(c=>c.from<rec.month); rr0.changes.push({from:rec.month, amount:Math.abs(rec.amount)}); setTimeout(()=>toast(`Nouveau prix de « ${rr0.name} » enregistré 📈`), 900); }
       // objectif de cagnotte lié
       const src='op:'+rec.id; setAlloc(null, src, rec.month, {});
       const pc=cat(rec.cat);
@@ -2013,10 +2127,10 @@ function goalForm(c, g){
     const $=q=>sheet.querySelector(q);
     $('#g-ok').onclick=()=>{
       const name=$('#g-name').value.trim().slice(0,60); if(!name){ toast('Donnez un nom à l\'objectif'); return; }
-      g.name=name; g.target=round2(Math.abs(parseNum($('#g-amount').value))); g.date=$('#g-date').value||'';
-      c.goals ||= []; const i=c.goals.findIndex(x=>x.id===g.id); if(i>=0) c.goals[i]={...c.goals[i], ...g}; else c.goals.push(g);
       const want=round2(Math.abs(parseNum($('#g-saved').value))), delta=round2(want-saved);
       if(delta>free+0.004 && !confirm(`Ce montant dépasse le non affecté de la cagnotte (${eur(free)}) : les objectifs dépasseraient le solde de ${eur(delta-free)}. Enregistrer quand même ?`)) return;
+      g.name=name; g.target=round2(Math.abs(parseNum($('#g-amount').value))); g.date=$('#g-date').value||'';
+      c.goals ||= []; const i=c.goals.findIndex(x=>x.id===g.id); if(i>=0) c.goals[i]={...c.goals[i], ...g}; else c.goals.push(g);
       if(Math.abs(delta)>=0.01) setAlloc(c.id,'manual:'+uid(),now,{[g.id]:delta});
       save(); closeSheet(); render(); potDetail(c.id); toast(isNew?'Objectif créé':'Objectif enregistré');
     };
@@ -2124,7 +2238,8 @@ function closeMonthSheet(){
 
 function recurringForm(r, fresh){
   const isNew = !r || !!fresh;
-  r = Object.assign({id:uid(), name:'', cat:'fixe', amount:0, day:1}, r||{});
+  r = Object.assign({id:uid(), name:'', cat:'fixe', amount:0, day:1, start:isNew?todayMonth():''}, r||{});
+  if(isNew && !r.start) r.start=todayMonth();
   const options = [...cats('depense'), ...cats('cagnotte')];
   openSheet(`<h3>${isNew?'Nouvelle charge récurrente':'Charge récurrente'}</h3>
     <label class="f">Nom</label><input class="inp" id="r-name" value="${esc(r.name)}" placeholder="Ex. Loyer">
@@ -2133,11 +2248,23 @@ function recurringForm(r, fresh){
     <label class="f">Catégorie</label><select class="inp" id="r-cat">${options.map(c=>`<option value="${c.id}" ${c.id===r.cat?'selected':''}>${esc(c.name)}</option>`).join('')}</select>
     <div class="two"><div><label class="f">À partir de (facultatif)</label><input class="inp" type="month" id="r-start" value="${r.start||''}"></div>
     <div><label class="f">Jusqu'à (facultatif)</label><input class="inp" type="month" id="r-end" value="${r.end||''}"></div></div>
+    ${r.id!=='loan'?`<label class="f">📈 Changements de prix prévus</label><ul class="list" id="r-changes" style="margin:0"></ul>
+    <div class="row" style="gap:6px;margin-top:6px"><input class="inp" type="month" id="r-cfrom" style="flex:1.2"><input class="inp num" id="r-camount" inputmode="decimal" placeholder="Nouveau prix" style="flex:1"><button type="button" class="btn sec sm" id="r-cadd">Ajouter</button></div>
+    <p class="small muted" style="margin:6px 0 0">Ex. « Pass Navigo à 93,50 € dès janvier » : les budgets des mois concernés s'ajustent tout seuls.</p>`:''}
     <div class="actions">${isNew?'':'<button class="btn danger" id="r-del">Supprimer</button>'}<button class="btn" id="r-ok">Enregistrer</button></div>`,
   sheet=>{
     const $=s=>sheet.querySelector(s);
+    let changes=[...(r.changes||[])];
+    const drawCh=()=>{ const ul=$('#r-changes'); if(!ul) return; changes.sort((a,b)=>a.from.localeCompare(b.from));
+      ul.innerHTML = changes.map((c,i)=>`<li class="row" style="cursor:default;padding:6px 0"><span class="grow">Dès ${monthLabel(c.from)} ${c.from.slice(0,4)}</span><b class="num">${eur(c.amount)}</b><button type="button" class="iconbtn" data-cdel="${i}" aria-label="Retirer">✕</button></li>`).join('') || '<li class="small muted" style="cursor:default;padding:4px 0">Aucun.</li>'; };
+    drawCh();
+    $('#r-changes')?.addEventListener('click', e=>{ const b=e.target.closest('[data-cdel]'); if(b){ changes.splice(+b.dataset.cdel,1); drawCh(); } });
+    $('#r-cadd')?.addEventListener('click', ()=>{ const from=$('#r-cfrom').value, a=round2(Math.abs(parseNum($('#r-camount').value)));
+      if(!from || !a){ toast('Indiquez le mois et le nouveau prix'); return; }
+      changes=changes.filter(c=>c.from!==from); changes.push({from, amount:a}); $('#r-cfrom').value=''; $('#r-camount').value=''; drawCh(); });
     $('#r-ok').onclick=()=>{
       const rec={...r, name:$('#r-name').value.trim(), amount:round2(Math.abs(parseNum($('#r-amount').value))), day:Math.max(1,Math.min(31,parseInt($('#r-day').value)||1)), cat:$('#r-cat').value, start:$('#r-start').value, end:$('#r-end').value};
+      if(changes.length) rec.changes=changes; else delete rec.changes;
       if(!rec.name||!rec.amount){ toast('Nom et montant requis'); return; }
       const i=db.recurring.findIndex(x=>x.id===rec.id); if(i>=0) db.recurring[i]=rec; else db.recurring.push(rec);
       save(); closeSheet(); render();
@@ -2308,10 +2435,12 @@ document.addEventListener('visibilitychange', ()=>{
 function decodeFile(buf){ let t; try{ t=new TextDecoder('utf-8',{fatal:true}).decode(buf); }catch(e){ t=new TextDecoder('windows-1252').decode(buf); } return t.replace(/^\ufeff/,''); }
 function bankNum(s){ s=String(s??'').replace(/[\s  €]/g,'').replace(/^\+/,''); if(!s) return NaN;
   if(s.includes(',')){ s=s.replace(/\./g,'').replace(',','.'); } return parseFloat(s); }
+function validDate(y,mo,d){ y=+y; mo=+mo; d=+d; if(!(y>=1990&&y<=2100&&mo>=1&&mo<=12&&d>=1)) return null; if(d>new Date(y,mo,0).getDate()) return null; return `${y}-${String(mo).padStart(2,'0')}-${String(d).padStart(2,'0')}`; }
 function bankDate(s){ s=String(s||'').trim(); let m;
-  if((m=s.match(/^(\d{4})-(\d{2})-(\d{2})/))) return `${m[1]}-${m[2]}-${m[3]}`;
-  if((m=s.match(/^(\d{1,2})[\/.\-](\d{1,2})[\/.\-](\d{2,4})/))){ const y=m[3].length===2?'20'+m[3]:m[3]; return `${y}-${m[2].padStart(2,'0')}-${m[1].padStart(2,'0')}`; }
-  if((m=s.match(/^(\d{4})(\d{2})(\d{2})/))) return `${m[1]}-${m[2]}-${m[3]}`;
+  if((m=s.match(/^(\d{4})-(\d{2})-(\d{2})/))) return validDate(m[1],m[2],m[3]);
+  if((m=s.match(/^(\d{1,2})[\/.\-](\d{1,2})[\/.\-](\d{2,4})/))){ const y=m[3].length===2?'20'+m[3]:m[3];
+    return validDate(y,m[2],m[1]) || validDate(y,m[1],m[2]); } // jj/mm/aaaa, sinon mm/jj/aaaa (format américain)
+  if((m=s.match(/^(\d{4})(\d{2})(\d{2})/))) return validDate(m[1],m[2],m[3]);
   return null; }
 function splitCSV(text, d){
   const rows=[]; let row=[], f='', q=false;
@@ -2336,6 +2465,7 @@ function csvGuess(text){
   const lines=text.split(/\r?\n/).slice(0,40).join('\n');
   const d=[';','\t',','].map(c=>[c,(lines.match(new RegExp(c==='\t'?'\t':'\\'+c,'g'))||[]).length]).sort((a,b)=>b[1]-a[1])[0][0];
   const rows=splitCSV(text,d);
+  if(!rows.length) return {d, header:[], data:[], map:{date:-1,label:-1,amount:-1,debit:-1,credit:-1}};
   let hi=rows.findIndex((r,i)=>i<20 && r.some(x=>/date/i.test(x)) && r.length>=3);
   const header = hi>=0 ? rows[hi].map(x=>x.trim()) : rows[0].map((_,i)=>'Colonne '+(i+1));
   const data = rows.slice(hi>=0?hi+1:0).filter(r=>r.length>=2);
@@ -2404,7 +2534,7 @@ async function loadPdfjs(){ if(!pdfjsLib){ pdfjsLib=await import('./pdfjs/pdf.mi
 async function parseBankPDF(buf){
   const lib=await loadPdfjs();
   const doc=await lib.getDocument({data:new Uint8Array(buf), isEvalSupported:false, disableFontFace:true}).promise;
-  const out=[]; let debX=null, creX=null, cur=null, section='';
+  const out=[], accounts=[]; let debX=null, creX=null, cur=null, section='', balDate=null;
   const AMT=/^-?\d{1,3}( ?\d{3})*,\d{2}$/;
   for(let p=1;p<=doc.numPages;p++){
     const tc=await (await doc.getPage(p)).getTextContent(), rows={};
@@ -2412,6 +2542,11 @@ async function parseBankPDF(buf){
       (rows[key] ||= []).push({x:it.transform[4], r:it.transform[4]+(it.width||0), t}); }
     for(const y of Object.keys(rows).map(Number).sort((a,b)=>b-a)){
       const it=rows[y].sort((a,b)=>a.x-b.x), txt=it.map(i=>i.t).join(' ');
+      // soldes des autres comptes (livrets…) en fin de relevé — on ne garde que le nom et le solde
+      const sb=txt.match(/Soldes de vos autres.*?au (\d{2})\/(\d{2})\/(\d{4})/i); if(sb){ balDate=`${sb[3]}-${sb[2]}-${sb[1]}`; cur=null; continue; }
+      if(balDate){ const re=/((?:LIVRET|LEP|LDD|PEL|CEL|COMPTE|EPARGNE|ÉPARGNE|PLAN|PEA)[A-Za-zÀ-ÿ' \-]*?)\s+\d{5,}(?:\s+\d{1,3})?\s+(-?\d{1,3}(?:[\s\u00a0\u202f.]?\d{3})*,\d{2})\s*€/g; let mm, any=false;
+        while((mm=re.exec(txt))){ const n=mm[1].trim().replace(/\s+/g,' ').toLowerCase().replace(/(^|\s)\S/g,x=>x.toUpperCase()).replace(/\b(Cmb|Cic|Lep|Ldd|Ldds|Pel|Cel|Pea)\b/g,x=>x.toUpperCase()); accounts.push({name:n, bal:round2(bankNum(mm[2])), date:balDate}); any=true; }
+        if(any) continue; }
       const hd=it.find(i=>/^d[ée]bit$/i.test(i.t)), hc=it.find(i=>/^cr[ée]dit$/i.test(i.t));
       if(hd && hc){ debX=hd.x; creX=hc.x; cur=null; continue; }
       if(debX===null) continue;
@@ -2434,19 +2569,72 @@ async function parseBankPDF(buf){
       }
     }
   }
-  return out.map(t=>({date:t.date, amount:t.amount, label: t.extra.length ? `${t.label} · ${t.extra.join(' ')}` : t.label}));
+  const res=out.map(t=>({date:t.date, amount:t.amount, label: t.extra.length ? `${t.label} · ${t.extra.join(' ')}` : t.label}));
+  res.accounts=accounts; return res;
 }
-function isDuplicate(t, used){ // une saisie existante ne peut « absorber » qu'une seule ligne du relevé
+function saveLivrets(list){
+  const L=(db.settings.livrets ||= {}); let n=0;
+  for(const a of list||[]){ if(!isFinite(a.bal)) continue; const arr=(L[a.name] ||= []); const i=arr.findIndex(x=>x.d===a.date);
+    if(i>=0) arr[i].bal=a.bal; else { arr.push({d:a.date, bal:a.bal}); n++; } arr.sort((x,y)=>x.d.localeCompare(y.d)); if(arr.length>60) arr.splice(0, arr.length-60); }
+  return n;
+}
+function livretsCard(){
+  const L=db.settings.livrets||{}, names=Object.keys(L).filter(k=>L[k].length);
+  const add='<button class="btn sec sm" data-act="livretnew">+ Ajouter</button>';
+  if(!names.length) return `<div class="card"><div class="row between"><h2 style="margin:0">🏦 Mes livrets</h2>${add}</div><p class="small muted" style="margin:8px 0 0">Importez votre relevé PDF (🏦 dans Opérations) : les soldes de vos livrets, indiqués en dernière page, sont repris automatiquement.</p></div>`;
+  const rows=names.map(k=>{ const a=L[k], last=a[a.length-1], prev=a[a.length-2], d=prev?round2(last.bal-prev.bal):null; return {k,last,prev,d}; });
+  const tot=round2(rows.reduce((s,r)=>s+r.last.bal,0)), lastD=rows.map(r=>r.last.d).sort().pop();
+  const app=round2((db.settings.accountSavings||0)+cats('cagnotte').reduce((s,c)=>s+potBalance(c.id, lastD.slice(0,7)),0)), gap=round2(tot-app);
+  const fresh = (Date.now()-new Date(lastD))/864e5 < 45;
+  return `<div class="card"><div class="row between"><h2 style="margin:0">🏦 Mes livrets</h2>${add}</div>
+    <div class="big num" style="font-size:26px;margin-top:6px">${eur(tot)}</div>
+    <ul class="list">${rows.map(r=>`<li class="row" data-act="livret" data-id="${encodeURIComponent(r.k)}"><span class="grow"><span style="display:block">${esc(r.k)}</span><span class="small muted">au ${dateLabel(r.last.d)} ${r.last.d.slice(0,4)}${r.d!=null?` · <span class="${r.d>=0?'good':'bad'}">${r.d>=0?'+':''}${eur(r.d)}</span> depuis le ${dateLabel(r.prev.d)}`:''}</span></span><b class="num">${eur(r.last.bal)}</b></li>`).join('')}</ul>
+    <div class="sumgrid num small" style="margin-top:6px"><span class="muted">Épargne suivie dans l'appli (base + cagnottes)</span><span>${eur(app)}</span><span class="muted">Écart avec les livrets</span><span class="${Math.abs(gap)<1?'good':''}">${gap>0?'+':''}${eur(gap)}</span></div>
+    <p class="small muted" style="margin:6px 0 0">${!fresh?'Les soldes datent de plus de 45 jours : importez un relevé récent pour comparer. ':''}Un écart peut venir des intérêts, d'un virement pas encore fait ou d'une somme hors cagnotte. Touchez un livret pour saisir son solde à la main.</p></div>`;
+}
+function livretSheet(name){
+  const L=(db.settings.livrets ||= {}), arr=name?L[name]||[]:[], last=arr[arr.length-1];
+  openSheet(`<h3>${name?esc(name):'Nouveau livret'}</h3>
+    ${name?'':'<label class="f">Nom</label><input class="inp" id="lv-name" placeholder="Ex. Livret A" maxlength="40">'}
+    <div class="two"><div><label class="f">Solde (€)</label><input class="inp num" id="lv-bal" inputmode="decimal" value="${last?String(last.bal).replace('.',','):''}"></div>
+    <div><label class="f">Au</label><input class="inp" type="date" id="lv-date" value="${todayISO()}"></div></div>
+    ${arr.length>1?`<label class="f">Historique</label><ul class="list">${[...arr].reverse().slice(0,8).map(x=>`<li class="row" style="cursor:default;padding:6px 0"><span class="grow small">${dateLabel(x.d)} ${x.d.slice(0,4)}</span><span class="num small">${eur(x.bal)}</span></li>`).join('')}</ul>`:''}
+    <div class="actions">${name?'<button class="btn danger" id="lv-del">Retirer</button>':''}<button class="btn" id="lv-ok">Enregistrer</button></div>`,
+  sh=>{ const $=q=>sh.querySelector(q);
+    $('#lv-ok').onclick=()=>{ const n=name||$('#lv-name').value.trim().slice(0,40), b=parseNum($('#lv-bal').value), d=$('#lv-date').value||todayISO();
+      if(!n || !isFinite(b) || $('#lv-bal').value.trim()===''){ toast('Indiquez le nom et le solde'); return; }
+      saveLivrets([{name:n, bal:round2(b), date:d}]); save(); closeSheet(); render(); toast('Solde enregistré'); };
+    $('#lv-del')?.addEventListener('click',()=>{ if(confirm(`Retirer « ${name} » et son historique ?`)){ delete L[name]; save(); closeSheet(); render(); } }); });
+}
+function bankCandidates(){ // opérations de l'appli ; un ticket réparti compte pour son total
+  const g={}, out=[];
+  for(const o of db.ops){ if(!o.splitId){ out.push({id:o.id, ids:[o.id], amount:o.amount, date:o.date}); continue; }
+    const x=(g[o.splitId] ||= {id:'split:'+o.splitId, ids:[], amount:0, date:o.date}); x.ids.push(o.id); x.amount=round2(x.amount+o.amount); }
+  return out.concat(Object.values(g));
+}
+function isDuplicate(t, used, cands){ // une saisie existante ne peut « absorber » qu'une seule ligne du relevé
   const d0=isoAdd(t.date,-4), d1=isoAdd(t.date,4);
-  const o=db.ops.filter(o=>!used.has(o.id) && Math.abs(o.amount-t.amount)<0.01 && o.date>=d0 && o.date<=d1)
+  const o=(cands||bankCandidates()).filter(o=>!used.has(o.id) && Math.abs(o.amount-t.amount)<0.01 && o.date>=d0 && o.date<=d1)
     .sort((a,b)=>Math.abs(new Date(a.date)-new Date(t.date))-Math.abs(new Date(b.date)-new Date(t.date)))[0];
-  if(o){ used.add(o.id); return true; } return false;
+  if(o){ used.add(o.id); return o; } return false;
+}
+function reconCard(){
+  const R=db.settings.recon; if(!R) return '';
+  const list=R.ids.map(id=>db.ops.find(o=>o.id===id)).filter(o=>o && !o.bank && !o.imported);
+  if(!list.length) return '';
+  return `<div class="card recon" style="border:1.5px dashed var(--accent)"><div class="row between"><h2 style="margin:0">🔎 Rapprochement</h2><button class="iconbtn" data-act="reconclose" aria-label="Fermer">✕</button></div>
+    <p class="small" style="margin:6px 0 4px">Relevé du ${dateLabel(R.from)} au ${dateLabel(R.to)} ${R.to.slice(0,4)} : <b>${list.length} saisie${list.length>1?'s':''} de l'appli introuvable${list.length>1?'s':''}</b> sur le relevé.</p>
+    <p class="small muted" style="margin:0 0 6px">Paiement en espèces, débit pas encore passé, montant différent ou doublon ? Touchez une ligne pour la corriger ou la supprimer.</p>
+    <ul class="list">${list.map(o=>`<li class="row" data-act="editop" data-id="${o.id}">${ico(cat(o.cat),'md')}<span class="grow"><span class="ellipsis" style="display:block">${esc(o.name)}</span><span class="small muted">${dateLabel(o.date)} · ${esc(cat(o.cat).name)}</span></span>
+      <b class="num">${eur(o.amount)}</b><button class="btn ghost sm" data-act="reconignore" data-id="${o.id}">C'est normal</button></li>`).join('')}</ul></div>`;
 }
 async function bankImport(file){
   const buf=await file.arrayBuffer(), head=new TextDecoder('latin1').decode(new Uint8Array(buf.slice(0,5)));
   if(head==='%PDF-' || /\.pdf$/i.test(file.name)){
     toast('Lecture du relevé PDF…');
     let tx; try{ tx=await parseBankPDF(buf); }catch(e){ alert('Ce PDF n\'a pas pu être lu : '+e.message); return; }
+    if(tx.accounts?.length){ saveLivrets(tx.accounts); save(); setTimeout(()=>toast(`🏦 Soldes des livrets mis à jour (${tx.accounts.map(a=>a.name).join(', ')})`), tx.length?2500:0); }
+    if(!tx.length && tx.accounts?.length){ render(); return; }
     if(!tx.length){ alert("Aucune opération trouvée dans ce PDF. Il faut un relevé avec des colonnes « Débit » et « Crédit » (comme celui du Crédit Mutuel). Sinon, utilisez l'export CSV ou OFX de votre banque."); return; }
     bankReview(tx, null, file.name); return;
   }
@@ -2460,8 +2648,10 @@ async function bankImport(file){
 function bankReview(tx, g, fname){
   const used=new Set();
   ensureToSort();
-  const items = tx.map(t=>{ const clean=bankClean(t.label); const gc=bankGuessCat(clean, t.amount, t.label); const dup=isDuplicate(t, used), internal=isInternalTransfer(t.label);
-    return {...t, clean, cat:gc.cat, sure:gc.sure, dup, internal, on:!dup && !internal}; }).sort((a,b)=>b.date.localeCompare(a.date));
+  const cands=bankCandidates();
+  const items = tx.map(t=>{ const clean=bankClean(t.label); const gc=bankGuessCat(clean, t.amount, t.label); const m=isDuplicate(t, used, cands), dup=!!m, internal=isInternalTransfer(t.label);
+    return {...t, clean, cat:gc.cat, sure:gc.sure, dup, match:m?m.ids:null, internal, on:!dup && !internal}; }).sort((a,b)=>b.date.localeCompare(a.date));
+  const tFrom=tx.reduce((a,t)=>!a||t.date<a?t.date:a,''), tTo=tx.reduce((a,t)=>t.date>a?t.date:a,'');
   const allCats = [cat('aclasser'), ...cats('depense').filter(c=>c.id!=='aclasser'), ...cats('cagnotte'), ...cats('revenu')];
   const colSel = (key,label)=> g ? `<label class="small muted">${label}<select class="inp" data-col="${key}" style="padding:6px">${key!=='label'&&key!=='date'?'<option value="-1">—</option>':''}${g.header.map((h,i)=>`<option value="${i}" ${g.map[key]===i?'selected':''}>${esc(h||('Colonne '+(i+1)))}</option>`).join('')}</select></label>` : '';
   const draw = sh=>{
@@ -2499,9 +2689,15 @@ function bankReview(tx, g, fname){
       for(const x of sel){ const k=cat(x.cat).kind;
         db.ops.push({id:uid(), date:x.date, name:(x.clean||'Opération').trim(), amount:x.amount, cat:x.cat, month:defaultMonthFor(x.date, k==='revenu'?'revenu':'depense'), imported:true, raw:String(x.label).slice(0,160)});
         const key=bankKey(x.clean); if(key && x.cat!=='aclasser') db.settings.bankRules[key]=x.cat; }
+      // rapprochement : saisies pointées, et celles de la période introuvables sur le relevé
+      const matched=new Set(); for(const x of items) if(x.match && !x.on) x.match.forEach(id=>matched.add(id));
+      for(const o of db.ops) if(matched.has(o.id)) o.bank=true;
+      if(tFrom){ const miss=db.ops.filter(o=>o.date>=tFrom && o.date<=tTo && !o.imported && !o.bank && Math.abs(o.amount)>0.004).map(o=>o.id);
+        if(miss.length) db.settings.recon={from:tFrom, to:tTo, ids:miss}; else delete db.settings.recon; }
       db.settings.lastBankImport=todayISO(); save(); closeSheet(); animNext=true; render();
       const left=db.ops.filter(o=>o.cat==='aclasser').length;
-      toast(`${sel.length} opération${sel.length>1?'s':''} importée${sel.length>1?'s':''} 🏦`);
+      const nm=db.settings.recon?.ids.length||0;
+      toast(`${sel.length} opération${sel.length>1?'s':''} importée${sel.length>1?'s':''} 🏦${nm?` · ${nm} saisie${nm>1?'s':''} à vérifier (onglet Opérations)`:''}`);
       if(left) setTimeout(()=>sortSheet(), 500);
     };
   });
@@ -2563,7 +2759,7 @@ function importData(file){
         if(!db) throw new Error("Importez d'abord vos données, puis l'échéancier.");
         const L=d.loan, st=db.settings;
         validateImport({settings:{loanStart:L.start, loanSchedule:L.schedule}});
-        Object.assign(st, {loanName:L.name, loanSchedule:L.schedule, loanRestStart:L.restStart, loanStart:L.start, loanDay:L.day, loanMonthly:L.monthly,
+        Object.assign(st, {loanName:String(L.name||'Prêt').slice(0,60), loanSchedule:L.schedule, loanRestStart:Number(L.restStart)||0, loanStart:L.start, loanDay:Math.min(31,Math.max(1,Math.round(Number(L.day)||5))), loanMonthly:Number(L.monthly)||0,
           loanMonths:L.schedule.filter(e=>e.d.slice(0,7)>=L.start).length, loanLast:L.schedule[L.schedule.length-1].pay, loanTotal:Math.max(...L.schedule.map(e=>e.rest))});
         // l'assurance pendant la franchise s'arrête quand les mensualités commencent
         const ins = db.recurring.find(x=>x.name===L.insuranceRecurringName);
@@ -2592,7 +2788,7 @@ document.addEventListener('click', e=>{
     case 'bankimport': document.getElementById('bankInput').click(); break;
     case 'add': opForm({date: view==='mois' && curMonth!==todayMonth() ? `${curMonth}-01` : todayISO()}); break;
     case 'settings': setView('reglages'); break;
-    case 'fresh': db = DEFAULT_DB(); save(); render(); break;
+    case 'fresh': db = normalize(DEFAULT_DB()); save(); render(); break;
     case 'prev': curMonth = addMonth(curMonth,-1); animNext=true; render(); break;
     case 'next': curMonth = addMonth(curMonth,1); animNext=true; render(); break;
     case 'prepare': prepareMonth(curMonth); break;
@@ -2619,11 +2815,11 @@ document.addEventListener('click', e=>{
     case 'byear': bilanYear += +id; render(); break;
     case 'topper': topPeriod=id; render(); break;
     case 'annee': recapYear = id ? +id : recapYear; setView('annee'); break;
-    case 'ryear': recapYear += +id; render(); break;
+    case 'ryear': { const ys=[...new Set(db.ops.map(o=>+o.month.slice(0,4)))].sort(); const k=ys.indexOf(recapYear)+(+id); if(ys[k]) recapYear=ys[k]; render(); break; }
     case 'story': openStory(id ? +id : recapYear || +todayMonth().slice(0,4)); break;
     case 'storyclose': document.getElementById('story')?._close?.(); break;
     case 'recaplater': (db.settings.recapSeen ||= {})[id]=true; save(); render(); break;
-    case 'shareimg': shareRecapImage(recapYear || +todayMonth().slice(0,4), id==='1').catch(e=>alert('Image impossible : '+e.message)); break;
+    case 'shareimg': shareRecapImage(+el.dataset.y || recapYear || +todayMonth().slice(0,4), id==='1').catch(e=>alert('Image impossible : '+e.message)); break;
     case 'tagops': histFilter={q:'',month:'',cat:'',tag:decodeURIComponent(id)}; view='ops'; render(); window.scrollTo(0,0); break;
     case 'person': personSheet(decodeURIComponent(id)); break;
     case 'debtnew': debtForm(''); break;
@@ -2640,6 +2836,14 @@ document.addEventListener('click', e=>{
     case 'setmode': db.settings.mode=id; save(); render(); break;
     case 'setanim': db.settings.animations=el.checked; save(); render(); break;
     case 'export': exportData(); break;
+    case 'backuplater': db.settings.backupSnooze=isoAdd(todayISO(),2); save(); render(); toast('Rappel dans 2 jours'); break;
+    case 'history': historySheet(); break;
+    case 'advfilters': advOpen=!advOpen; render(); break;
+    case 'advclear': Object.assign(histFilter,{from:'',to:'',min:'',max:'',kind:'',person:'',bank:''}); render(); break;
+    case 'reconignore': { const R=db.settings.recon; if(R){ R.ids=R.ids.filter(x=>x!==id); save(); render(); } break; }
+    case 'reconclose': delete db.settings.recon; save(); render(); break;
+    case 'livret': livretSheet(decodeURIComponent(id)); break;
+    case 'livretnew': livretSheet(null); break;
     case 'exportdl': exportData('download'); break;
     case 'lockon': pinSetup(); break;
     case 'editname': openSheet(`<h3>👋 Votre prénom</h3><p class="small muted" style="margin-top:-6px">Utilisé uniquement pour le message d'accueil, gardé sur cet appareil.</p>
@@ -2652,11 +2856,13 @@ document.addEventListener('click', e=>{
     case 'checkupdate': checkUpdate(true); break;
     case 'doupdate': doUpdate(); break;
     case 'laterupdate': document.getElementById('updbar')?.remove(); break;
-    case 'wipe': if(confirm('Effacer toutes les données de cet appareil ? Pensez à exporter une sauvegarde avant.') && confirm('Vraiment tout effacer ?')){ localStorage.removeItem(KEY); db=null; render(); } break;
+    case 'wipe': if(confirm('Effacer toutes les données de cet appareil ? Pensez à exporter une sauvegarde avant.') && confirm('Vraiment tout effacer ?')){ localStorage.removeItem(KEY); histClear(); db=null; render(); } break;
   }
 });
 document.addEventListener('change', e=>{
   if(e.target.dataset?.actChange==='bilancat'){ bilanCat=e.target.value; render(); }
+  if(e.target.dataset?.actChange==='backupevery'){ db.settings.backupEvery=+e.target.value; delete db.settings.backupSnooze; save(); render(); toast(+e.target.value?'Rappel enregistré':'Rappel désactivé'); }
+  const fc=e.target.dataset?.filterc; if(fc){ histFilter[fc]=e.target.value; render(); }
   if(e.target.dataset?.actChange==='cmpmonth'){ cmpMonth=e.target.value; render(); }
 });
 document.addEventListener('toggle', e=>{ if(e.target.dataset?.actToggle==='cal' && db){ db.settings.calOpen=e.target.open; try{ localStorage.setItem(KEY, JSON.stringify(db)); }catch(x){} } }, true);

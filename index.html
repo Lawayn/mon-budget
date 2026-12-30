@@ -248,7 +248,7 @@ textarea.inp{resize:vertical;font:inherit}
 <nav class="tabs" id="tabs" hidden><div class="in"></div></nav>
 <button class="fab" id="fab" hidden aria-label="Ajouter une opération">+</button>
 <input type="file" id="fileInput" accept=".json,application/json" hidden>
-<input type="file" id="bankInput" accept=".csv,.ofx,.qfx,.qif,.txt,text/csv" hidden>
+<input type="file" id="bankInput" accept=".pdf,.csv,.ofx,.qfx,.qif,.txt,application/pdf,text/csv" hidden>
 
 <script>
 'use strict';
@@ -258,7 +258,7 @@ textarea.inp{resize:vertical;font:inherit}
    l'appareil. Rien n'est envoyé sur Internet.
    ===================================================================== */
 const KEY = 'budget-perso-v1';
-const APP_VERSION = 17;   // à augmenter à chaque nouvelle version (et dans version.txt)
+const APP_VERSION = 18;   // à augmenter à chaque nouvelle version (et dans version.txt)
 const MONTHS_FR = ['janvier','février','mars','avril','mai','juin','juillet','août','septembre','octobre','novembre','décembre'];
 const COLORS = ['#8a7f72','#b0683a','#b8892b','#4f8a5b','#7d5ba6','#b3557a','#a0526b','#3f6fa8','#3d8f86','#9a4f63','#36689e','#6b7280','#2f8fcf','#d0873a','#3a9b6a','#8c6bd1','#c45a5a'];
 
@@ -327,12 +327,13 @@ function validateImport(d){
   const bad = w=>{ throw new Error('fichier invalide ('+w+')'); };
   const num = v=>typeof v==='number' && isFinite(v);
   for(const c of d.categories||[]){ if(c.emoji!=null) c.emoji=String(c.emoji).slice(0,8); if(!ID.test(c.id)) bad('catégorie'); if(!['depense','cagnotte','revenu'].includes(c.kind)) bad('type'); if(!COL.test(c.color||'')) c.color='#999999'; c.name=String(c.name||'').slice(0,80); }
-  for(const o of d.ops||[]){ if(!ID.test(o.id)||!ID.test(o.cat)||!MON.test(o.month)||!DAY.test(o.date)||!num(o.amount)) bad('opération'); o.name=String(o.name||'').slice(0,120); if(o.recId && !ID.test(o.recId)) bad('opération'); if(o.splitId && !ID.test(o.splitId)) bad('opération'); }
+  for(const o of d.ops||[]){ if(!ID.test(o.id)||!ID.test(o.cat)||!MON.test(o.month)||!DAY.test(o.date)||!num(o.amount)) bad('opération'); o.name=String(o.name||'').slice(0,120); if(o.recId && !ID.test(o.recId)) bad('opération'); if(o.splitId && !ID.test(o.splitId)) bad('opération'); if(o.raw!=null) o.raw=String(o.raw).slice(0,160); }
   for(const r of d.recurring||[]){ if(!ID.test(r.id)||!ID.test(r.cat)||!num(r.amount)) bad('charge'); if(r.start&&!MON.test(r.start)||r.end&&!MON.test(r.end)) bad('charge'); r.name=String(r.name||'').slice(0,80); }
   for(const [k,md] of Object.entries(d.months||{})){ if(!MON.test(k)) bad('mois');
     for(const o of [md.budgets||{}, md.savings||{}, md.closeSavings||{}, md.skipAdj||{}, md.extra||{}]) for(const [c,v] of Object.entries(o)) if(!ID.test(c)||!num(v)) bad('budget');
     if(md.skipped!=null && (!Array.isArray(md.skipped) || md.skipped.some(x=>!ID.test(x)))) bad('mois');
-    if(md.memo!=null) md.memo=String(md.memo).slice(0,500); }
+    if(md.memo!=null) md.memo=String(md.memo).slice(0,500);
+    if(md.allocSet!=null && typeof md.allocSet!=='object') delete md.allocSet; }
   for(const x of d.debts||[]){ if(!ID.test(x.id)||!DAY.test(x.date)||!num(x.amount)||(x.opId&&!ID.test(x.opId))) bad('avance'); x.person=String(x.person||'?').slice(0,40); x.label=String(x.label||'').slice(0,80); }
   for(const o of d.ops||[]) if(o.tag!=null) o.tag=String(o.tag).slice(0,60);
   for(const c of d.categories||[]){ if(c.goal!=null && !num(c.goal)) bad('objectif'); if(c.goalDate && !MON.test(c.goalDate)) bad('objectif');
@@ -470,11 +471,52 @@ function syncMonthAlloc(pot, m){ // versement planifié du mois → répartition
   const free0 = Math.max(0, unallocated(pot, upTo) + db.goalLedger.filter(e=>e.pot===pot && e.src==='sav:'+m).reduce((a,e)=>a+e.amount,0));
   setAlloc(pot,'sav:'+m,m,autoSplit(pot,Math.min(v,free0),m,'sav:'+m));
 }
-function goalLine(c, g){
+/* Versements déjà planifiés (mois préparés à venir) : part prévue pour chaque objectif */
+function goalPlan(pot){
+  const now=todayMonth(), goals=potGoals(pot), res={}, months=[];
+  for(const g of goals) res[g.id]={total:0, months:[]};
+  if(!goals.length) return {res, months};
+  const need={}; for(const g of goals) need[g.id] = g.target ? Math.max(0, g.target-goalSaved(pot,g.id,now)) : Infinity;
+  for(const m of Object.keys(db.months).filter(m=>m>now).sort()){
+    const v=db.months[m].savings?.[pot]||0; if(v<=0) continue; months.push(m);
+    const led=db.goalLedger.filter(e=>e.pot===pot && e.src==='sav:'+m);
+    let map={};
+    if(led.length) for(const e of led) map[e.goal]=(map[e.goal]||0)+e.amount;
+    else { let left=v; for(let k=0;k<20 && left>=0.01;k++){ const act=goals.filter(g=>need[g.id]>=0.01); if(!act.length) break; const sh=left/act.length; let gv=0;
+      for(const g of act){ const x=Math.min(sh, need[g.id]); map[g.id]=(map[g.id]||0)+x; need[g.id]-=x; gv+=x; } left-=gv; if(gv<0.001) break; } }
+    if(led.length) for(const [gid,x] of Object.entries(map)) if(need[gid]!==undefined) need[gid]=Math.max(0,need[gid]-x);
+    for(const [gid,x] of Object.entries(map)) if(res[gid]){ res[gid].total=round2(res[gid].total+x); res[gid].months.push({m, x:round2(x)}); }
+  }
+  return {res, months};
+}
+function planText(pot, g, plan){
+  const p=plan.res[g.id]; if(!p || p.total<0.01) return '';
+  const ms=plan.months, last=ms[ms.length-1], avg=round2(p.total/p.months.length);
+  const after=round2(goalSaved(pot,g.id,todayMonth())+p.total);
+  const range = ms.length>1 ? `${monthLabel(ms[0],true).slice(0,4)}.–${monthLabel(last,true).slice(0,4)}.` : monthLabel(last,true);
+  let s=`📅 Déjà planifié : +${eur(avg)}/mois (${range}) → ${eur(after)} fin ${monthLabel(last,true)}`;
+  if(g.target && after < g.target-0.004){ const monthly=round2(ms.reduce((a,m)=>a+(db.months[m].savings?.[pot]||0),0)/ms.length); const r=simulateGoals(pot, monthly)[g.id];
+    if(r) s+=` · à ce rythme : ${monthLabel(r)}`; }
+  else if(g.target) s+=' · 🎉 objectif atteint avec ces versements';
+  return s;
+}
+function syncPendingAllocs(){
+  if(!db) return; const now=todayMonth(), sm=db.settings.startMonth||''; let changed=false;
+  for(const c of db.categories) if(c.kind==='cagnotte' && (c.goals||[]).length)
+    for(const [m,md] of Object.entries(db.months)){
+      if(m<sm || m>now || !(md.savings?.[c.id]>0) || md.allocSet?.[c.id]) continue;
+      if(!db.goalLedger.some(e=>e.pot===c.id && e.src==='sav:'+m)) syncMonthAlloc(c.id, m);
+      (md.allocSet ||= {})[c.id]=true; changed=true;
+    }
+  return changed;
+}
+function goalLine(c, g, plan){
+  plan ||= goalPlan(c.id); const pt=planText(c.id, g, plan);
   const i=goalInfo(c.id, g);
   return `<div class="goalline"><div class="row between small"><span class="ellipsis">🎯 ${esc(g.name)}</span><span class="num">${eur(i.saved)}${g.target?` / ${eur(g.target)}`:''}</span></div>
     ${g.target?`<div class="bar" style="height:5px;margin-top:3px"><i style="width:${i.pct}%;background:${i.done?'var(--good)':c.color}"></i></div>`:''}
-    <div class="small muted num" style="font-size:11.5px">${i.done?'Atteint 🎉':i.perMonth?`${eur(i.perMonth)}/mois jusqu'en ${monthLabel(g.date,true)} ${g.date.slice(0,4)}`:g.target?`${Math.round(i.pct)} %`:'Sans montant cible'}</div></div>`;
+    <div class="small muted num" style="font-size:11.5px">${i.done?'Atteint 🎉':i.perMonth?`Besoin : ${eur(i.perMonth)}/mois jusqu'en ${monthLabel(g.date,true)} ${g.date.slice(0,4)}`:g.target?`${Math.round(i.pct)} %`:'Sans montant cible'}</div>
+    ${pt&&!i.done?`<div class="small num" style="font-size:11.5px;color:var(--accent)">${pt}</div>`:''}</div>`;
 }
 function goalInfo(pot, g){
   const now=todayMonth(), saved=goalSaved(pot, g.id, now), target=g.target||0, left=round2(target-saved);
@@ -695,6 +737,12 @@ function renderMonth(){
     <div class="small num" style="margin-top:6px;opacity:.8">${eur(st.reel)} dépensés sur ${eur(st.prevu)} prévus</div>`}
   </div>`;
 
+  // Opérations à classer
+  { const n=db.ops.filter(o=>o.cat==='aclasser').length;
+    if(n) h += `<div class="card row" style="gap:12px;border:2px solid color-mix(in srgb, var(--warn) 45%, transparent)"><span class="ico" style="--c:#9aa0a6">📥</span>
+      <div class="grow"><b>${n} opération${n>1?'s':''} à classer</b><div class="small muted">Importées de votre relevé : choisissez leur catégorie.</div></div>
+      <button class="btn sm" data-act="sortnow">Classer</button></div>`; }
+
   // Charge récurrente détectée
   if(m===todayMonth()){
     const sug = detectRecurring()[0];
@@ -717,7 +765,7 @@ function renderMonth(){
     <p class="small muted" style="margin:8px 0 0">Plus la case est foncée, plus vous avez dépensé ce jour-là. <span style="border-bottom:1px dashed">Souligné</span> : prélèvement prévu.</p></details></div>`;
 
   // Catégories
-  const rows = cats('depense').map(c=>{
+  const rows = cats('depense').filter(c=>c.id!=='aclasser').map(c=>{
     const b = budgetOf(m, c.id), sp = round2(st.spent[c.id]||0);
     if(!b && !sp && !hasRec(c.id)) return null;
     const rest = round2(b - sp), pct = b? Math.min(100, sp/b*100) : (sp?100:0);
@@ -733,7 +781,7 @@ function renderMonth(){
       <div class="bar" style="margin-top:6px"><i style="width:${pct}%;background:${col}"></i></div>
       <div class="meta num"><span>${eur(sp)} / ${eur(b)}</span><span>${rest<0?'dépassé':'restant'}</span></div>${hasRec(c.id)&&!md.closed?(()=>{ const it=recItems(m,c.id); return `<div class="small muted ellipsis" style="margin-top:2px">🔁 ${it.length} charge${it.length>1?'s':''} : ${it.map(r=>esc(r.name)).join(', ')||'aucune ce mois-ci'}</div>`; })():''}${proj}${(()=>{ const w=weekInfo(c,m,b); return w?`<div class="small num ${w.rest<0?'bad':'good'}" style="margin-top:2px">📆 Cette semaine (${w.start}–${w.end}) : ${w.rest<0?eur(-w.rest)+' de trop':eur(w.rest)+' restants'} sur ${eur(w.wb)}</div>`:''; })()}</div></li>`;
   }).filter(Boolean);
-  const unused = cats('depense').filter(c=>!budgetOf(m,c.id) && !(st.spent[c.id]) && !hasRec(c.id));
+  const unused = cats('depense').filter(c=>c.id!=='aclasser' && !budgetOf(m,c.id) && !(st.spent[c.id]) && !hasRec(c.id));
   h += `<div class="card"><h2>Budgets par catégorie</h2>
     <ul class="list">${rows.join('') || '<li class="muted">Aucun budget.</li>'}</ul>
     ${unused.length?`<button class="btn sec sm" data-act="addbudget" style="margin-top:8px">+ Budget pour une autre catégorie</button>`:''}</div>`;
@@ -909,7 +957,7 @@ function renderPots(){
       <div class="row">${ico(c,"md")}<span class="grow ellipsis">${esc(c.name)}</span>
       <span class="num" style="font-weight:650">${eur(bal)}</span></div>
       ${fut!==bal?`<div class="small muted num" style="margin-left:20px">${eur(fut)} prévus fin ${monthLabel(future,true)} ${String(future).slice(0,4)}</div>`:''}
-      ${goals.length?`<div style="margin:6px 0 0 50px">${goals.map(g=>goalLine(c,g)).join('')}${(()=>{ const u=unallocated(c.id); return Math.abs(u)>=0.01?`<div class="small muted num" style="margin-top:4px">${u>0?`Non affecté : ${eur(u)}`:`⚠️ Objectifs au-dessus du solde de ${eur(-u)} (touchez pour réajuster)`}</div>`:''; })()}</div>`:''}</li>`;
+      ${goals.length?`<div style="margin:6px 0 0 50px">${(()=>{ const pl=goalPlan(c.id); return goals.map(g=>goalLine(c,g,pl)).join(''); })()}${(()=>{ const u=unallocated(c.id); return Math.abs(u)>=0.01?`<div class="small muted num" style="margin-top:4px">${u>0?`Non affecté : ${eur(u)}`:`⚠️ Objectifs au-dessus du solde de ${eur(-u)} (touchez pour réajuster)`}</div>`:''; })()}</div>`:''}</li>`;
   });
   h += `<div class="card"><h2>Total mis de côté</h2><div class="big num">${eur(total)}</div>
     <p class="small muted" style="margin:4px 0 0">Solde à fin ${monthLabel(now,true)}, versements du mois inclus.</p></div>`;
@@ -1307,7 +1355,7 @@ function renderSettings(){
     <button class="btn block" data-act="export">Sauvegarder (Drive, e-mail…)</button><div style="height:8px"></div>
     <button class="btn ghost block" data-act="exportdl">Télécharger le fichier</button><div style="height:8px"></div>
     <button class="btn ghost block" data-act="import">Importer une sauvegarde</button><div style="height:8px"></div>
-    <button class="btn ghost block" data-act="bankimport">🏦 Importer un relevé bancaire (CSV, OFX, QIF)</button><div style="height:8px"></div>
+    <button class="btn ghost block" data-act="bankimport">🏦 Importer un relevé bancaire (PDF, CSV, OFX, QIF)</button><div style="height:8px"></div>
     <button class="btn danger block" data-act="wipe">Tout effacer</button></div>
     <p class="small muted" style="text-align:center">${db.ops.length} opérations · ${Object.keys(db.months).length} mois</p>
     <div class="card"><h2>Application</h2><div class="row between"><span>Version ${APP_VERSION}</span>
@@ -1648,10 +1696,11 @@ function potDetail(id){
     ${old?`<p class="small muted">${old} dépenses plus anciennes sont dans l'historique (déjà incluses dans le solde de départ).</p>`:''}
     <div class="card" style="background:var(--bg);margin-top:12px;box-shadow:none">
       <div class="row between"><h2 style="margin:0">🎯 Objectifs</h2><button class="btn sec sm" id="pd-goal">+ Nouvel objectif</button></div>
-      ${(c.goals||[]).length?(c.goals.map(g=>{ const i=goalInfo(id,g); return `<div class="goalrow" data-goal="${g.id}">
+      ${(c.goals||[]).length?((pl=>c.goals.map(g=>{ const i=goalInfo(id,g), pt=planText(id,g,pl); return `<div class="goalrow" data-goal="${g.id}">
         <div class="row between"><b class="ellipsis">${esc(g.name)}</b><span class="num">${eur(i.saved)}${g.target?` / ${eur(g.target)}`:''}</span></div>
         ${g.target?`<div class="bar"><i style="width:${i.pct}%;background:${i.done?'var(--good)':c.color}"></i></div>`:''}
-        <div class="small muted num" style="margin-top:3px">${i.done?'Atteint 🎉':g.target?`Encore ${eur(i.left)}${i.perMonth?` · ${eur(i.perMonth)}/mois sur ${i.months} mois (${monthLabel(g.date)})`:''}`:'Sans montant cible : reçoit sa part de chaque versement'}</div></div>`; }).join('')
+        <div class="small muted num" style="margin-top:3px">${i.done?'Atteint 🎉':g.target?`Encore ${eur(i.left)}${i.perMonth?` · besoin de ${eur(i.perMonth)}/mois sur ${i.months} mois (${monthLabel(g.date)})`:''}`:'Sans montant cible : reçoit sa part de chaque versement'}</div>
+        ${pt&&!i.done?`<div class="small num" style="margin-top:3px;color:var(--accent)">${pt}</div>`:''}</div>`; }).join(''))(goalPlan(id))
         + (()=>{ const u=unallocated(id); return `<div class="row between small" style="margin-top:10px"><span class="${u>=0?'muted':'bad'}">${u>=0?'Non affecté':`⚠️ Les objectifs dépassent le solde de ${eur(-u)}`}</span><b class="num">${eur(u)}</b></div>
           ${u<=-0.01?`<button class="btn sec sm block" id="pd-fix" style="margin-top:8px">Réajuster les objectifs au solde de la cagnotte</button>`:''}
           ${u>=0.01?`<button class="btn ghost sm block" id="pd-spread" style="margin-top:8px">Répartir ${eur(u)} entre les objectifs</button>`:''}
@@ -1758,6 +1807,7 @@ function savingSheet(pot, m){
       if(goals.length && custom && tot > avail(v)+0.004){ toast(`Maximum ${eur(avail(v))} : le reste est déjà réparti dans vos objectifs`); return; }
       if(v) md.savings[pot]=v; else delete md.savings[pot];
       setAlloc(pot, src, m, v && !beforeStart ? (goals.length ? (custom ? map : autoSplit(pot,avail(v),m,src)) : {}) : {});
+      (md.allocSet ||= {})[pot]=true;
       save(); closeSheet(); render(); toast('Versement enregistré');
     };
   });
@@ -2032,23 +2082,84 @@ function csvRows(g){
   return out;
 }
 /* Libellé bancaire → libellé lisible */
+const STOP_W = new Set(['la','le','les','du','de','des','d','l','sc','sas','sarl','the','et','au','aux','en','fr','cedex','paris','www']);
+function titleCase(s){ return s.toLowerCase().replace(/(^|[\s\-'’.\/])([a-zà-ÿ])/g,(m,a,b)=>a+b.toUpperCase()); }
+/* Libellé bancaire → libellé lisible (« CARTE 06/12 SUPER U 75 PARIS » → « Super U ») */
 function bankClean(l){
-  let s=String(l||'').replace(/\s+/g,' ').trim();
-  s=s.replace(/^(paiement|pmt|achat|retrait)?\s*(par\s+)?(carte|cb|cbs)\b[\s*x]*\d{0,4}\s*/i,'')
+  let s=String(l||'').split(' · ')[0].replace(/\s+/g,' ').trim();
+  s=s.replace(/^(carte|cb)\s+\d{2}\/\d{2}(\/\d{2,4})?\s+/i,'').replace(/^(paiement|pmt|achat|retrait)?\s*(par\s+)?(carte|cb|cbs)\b[\s*x]*\d{0,4}\s*/i,'')
      .replace(/^(prlv|prelevement|prélèvement)(\s+sepa)?\s*/i,'').replace(/^(vir|virement)(\s+(sepa|inst|instantane|instantané))?(\s+(recu|reçu|emis|émis))?(\s+(de|vers|a|à))?\s*/i,'')
+     .replace(/^ech(eance|éance)?\s+/i,'Échéance ')
      .replace(/^\d{2}\/?\d{2}(\/\d{2,4})?\s+/,'').replace(/\b(cb\*?|carte\s*x?)\d{4}\b/ig,'').replace(/\s+\d{2}\/\d{2}(\/\d{2,4})?$/,'')
-     .replace(/\b(ref|réf|ech|mdt|ics|id)\s*[:.]?\s*\S+/ig,'').replace(/\s{2,}/g,' ').trim();
+     .replace(/\b(ref|réf|mdt|ics|id)\s*[:.]?\s*\S+/ig,'').replace(/\b\d{6,}\b/g,'').replace(/\b\d{1,3}\b(?=\s|$)/g,'')
+     .replace(/\b(cedex|sas|sarl)\b/ig,'').replace(/\s{2,}/g,' ').trim();
   if(!s) s=String(l||'').trim();
-  return s.length>40 ? s.slice(0,40).trim() : s.charAt(0).toUpperCase()+s.slice(1).toLowerCase();
+  s=titleCase(s); return s.length>40 ? s.slice(0,40).trim() : s;
 }
-function bankKey(clean){ return normName(clean).split(' ').filter(w=>w.length>1 && !/^\d+$/.test(w)).slice(0,2).join(' '); }
-function bankGuessCat(clean, amount){
-  const k=bankKey(clean); if(db.settings.bankRules?.[k] && db.categories.some(c=>c.id===db.settings.bankRules[k])) return db.settings.bankRules[k];
-  const nl=normName(clean); let best=null, bl=0;
-  const counts={}; for(const o of db.ops){ const n=normName(o.name); if(n.length<3 || (o.amount>0)!==(amount>0)) continue; if(nl.includes(n) || n.includes(nl.split(' ')[0]||'#')){ const w=n.length; (counts[o.cat] ||= 0); counts[o.cat]+=w; if(counts[o.cat]>bl){ bl=counts[o.cat]; best=o.cat; } } }
-  if(best) return best;
-  for(const r of db.recurring) if(Math.abs(r.amount-Math.abs(amount))<0.01 && amount<0) return r.cat;
-  return amount>0 ? (cats('revenu')[0]?.id||'revenu') : (db.categories.find(c=>c.id==='autres')?.id || cats('depense')[0]?.id);
+/* Clé de règle : premiers mots significatifs (« kfc saint » / « kfc plaisir » → même enseigne « kfc ») */
+function bankWords(clean){ return normName(clean).replace(/[^a-z0-9 .]/g,' ').split(' ').filter(w=>w.length>1 && !/^\d+$/.test(w) && !STOP_W.has(w)); }
+function bankKey(clean){ return bankWords(clean).slice(0,2).join(' '); }
+function bankRuleFor(clean){
+  const rules=db.settings.bankRules||{}, w=bankWords(clean), k=w.slice(0,2).join(' ');
+  const ok=c=>db.categories.some(x=>x.id===c && x.id!=='aclasser');
+  if(rules[k] && ok(rules[k])) return rules[k];
+  if(w[0] && w[0].length>=3) for(const [rk,c] of Object.entries(rules)) if(rk.split(' ')[0]===w[0] && ok(c)) return c;
+  return null;
+}
+/* Catégorie suggérée : { cat, sure } — sans certitude, l'opération part dans « À classer » */
+function bankGuessCat(clean, amount, raw){
+  const r=bankRuleFor(clean); if(r) return {cat:r, sure:true};
+  const w=bankWords(clean), first=w[0]||'#';
+  if(amount>0 && /salaire|paie\b|payroll/i.test(raw||clean)) return {cat:cats('revenu')[0]?.id||'revenu', sure:true};
+  // historique : un libellé connu dont tous les mots significatifs figurent dans l'opération (« Leclerc » ⊂ « Leclerc Centre Ville »)
+  let best=null, bl=0; const counts={}, lw=new Set(w);
+  for(const o of db.ops){ if(o.imported || o.cat==='aclasser' || (o.amount>0)!==(amount>0)) continue;
+    const ow=bankWords(cleanName(o.name)); if(!ow.length || ow.join('').length<4) continue;
+    if(ow.every(x=>lw.has(x))){ counts[o.cat]=(counts[o.cat]||0)+1; if(counts[o.cat]>bl){ bl=counts[o.cat]; best=o.cat; } } }
+  if(best) return {cat:best, sure:true};
+  if(amount<0) for(const r of db.recurring) if(Math.abs(r.amount-Math.abs(amount))<0.01) return {cat:r.cat, sure:true};
+  return {cat:'aclasser', sure:false};
+}
+function isInternalTransfer(raw){ return /\b(livret|compte cheques|compte chèques|ldds?|lep|pel|cel|epargne|épargne)\b/i.test(raw||''); }
+function ensureToSort(){ if(!db.categories.some(c=>c.id==='aclasser')) db.categories.push({id:'aclasser', name:'À classer', kind:'depense', color:'#9aa0a6', emoji:'📥', archived:false}); }
+
+/* ---------- relevé PDF (Crédit Mutuel / CMB et relevés en colonnes Débit / Crédit) ---------- */
+let pdfjsLib=null;
+async function loadPdfjs(){ if(!pdfjsLib){ pdfjsLib=await import('./pdfjs/pdf.min.mjs'); pdfjsLib.GlobalWorkerOptions.workerSrc='./pdfjs/pdf.worker.min.mjs'; } return pdfjsLib; }
+async function parseBankPDF(buf){
+  const lib=await loadPdfjs();
+  const doc=await lib.getDocument({data:new Uint8Array(buf), isEvalSupported:false, disableFontFace:true}).promise;
+  const out=[]; let debX=null, creX=null, cur=null, section='';
+  const AMT=/^-?\d{1,3}( ?\d{3})*,\d{2}$/;
+  for(let p=1;p<=doc.numPages;p++){
+    const tc=await (await doc.getPage(p)).getTextContent(), rows={};
+    for(const it of tc.items){ const t=it.str.trim(); if(!t) continue; const y=Math.round(it.transform[5]); const key=Object.keys(rows).find(k=>Math.abs(k-y)<=2) ?? y;
+      (rows[key] ||= []).push({x:it.transform[4], r:it.transform[4]+(it.width||0), t}); }
+    for(const y of Object.keys(rows).map(Number).sort((a,b)=>b-a)){
+      const it=rows[y].sort((a,b)=>a.x-b.x), txt=it.map(i=>i.t).join(' ');
+      const hd=it.find(i=>/^d[ée]bit$/i.test(i.t)), hc=it.find(i=>/^cr[ée]dit$/i.test(i.t));
+      if(hd && hc){ debX=hd.x; creX=hc.x; cur=null; continue; }
+      if(debX===null) continue;
+      if(/^(ancien solde|nouveau solde|total des op|sous-total)/i.test(txt) || /sous-total/i.test(txt)){ cur=null; if(/sous-total/i.test(txt)) section=it[0].t; continue; }
+      const d1=it[0]?.t, d2=it[1]?.t;
+      if(/^\d{2}\/\d{2}$/.test(d1) && /^\d{2}\/\d{2}\/\d{4}$/.test(d2||'')){
+        const amtIt=[...it].reverse().find(i=>AMT.test(i.t) && i.x>debX-60);
+        if(!amtIt){ cur=null; continue; }
+        const label=it.filter(i=>i!==it[0] && i!==it[1] && i!==amtIt && i.x<debX-10).map(i=>i.t).join(' ');
+        const credit = amtIt.r > creX-5 || (amtIt.x > (debX+creX)/2 + 20);
+        const amount = round2((credit?1:-1)*Math.abs(bankNum(amtIt.t)));
+        const [vd,vm,vy]=d2.split('/').map(Number); let date=`${vy}-${String(vm).padStart(2,'0')}-${String(vd).padStart(2,'0')}`;
+        const cm=label.match(/^CARTE\s+(\d{2})\/(\d{2})\b/i); // date réelle de l'achat par carte
+        if(cm){ const y2 = +cm[2] > vm ? vy-1 : vy; date=`${y2}-${cm[2]}-${cm[1]}`; }
+        cur={date, label, amount, extra:[], section}; out.push(cur); continue;
+      }
+      // ligne de détail sous une opération (on garde le texte utile, pas les références)
+      if(cur && it.every(i=>i.x<debX-10) && cur.extra.length<2){
+        if(!/^(?=.*\d)[A-Z0-9\/]{8,}$/.test(txt.replace(/\s/g,'')) && !/^(FR\d{2}ZZZ|PRV |PM\d|VIR NORMES|Z\d{5,}|\d+\/)/.test(txt)) cur.extra.push(txt);
+      }
+    }
+  }
+  return out.map(t=>({date:t.date, amount:t.amount, label: t.extra.length ? `${t.label} · ${t.extra.join(' ')}` : t.label}));
 }
 function isDuplicate(t, used){ // une saisie existante ne peut « absorber » qu'une seule ligne du relevé
   const d0=isoAdd(t.date,-4), d1=isoAdd(t.date,4);
@@ -2057,7 +2168,14 @@ function isDuplicate(t, used){ // une saisie existante ne peut « absorber » qu
   if(o){ used.add(o.id); return true; } return false;
 }
 async function bankImport(file){
-  const text=decodeFile(await file.arrayBuffer());
+  const buf=await file.arrayBuffer(), head=new TextDecoder('latin1').decode(new Uint8Array(buf.slice(0,5)));
+  if(head==='%PDF-' || /\.pdf$/i.test(file.name)){
+    toast('Lecture du relevé PDF…');
+    let tx; try{ tx=await parseBankPDF(buf); }catch(e){ alert('Ce PDF n\'a pas pu être lu : '+e.message); return; }
+    if(!tx.length){ alert("Aucune opération trouvée dans ce PDF. Il faut un relevé avec des colonnes « Débit » et « Crédit » (comme celui du Crédit Mutuel). Sinon, utilisez l'export CSV ou OFX de votre banque."); return; }
+    bankReview(tx, null, file.name); return;
+  }
+  const text=decodeFile(buf);
   let tx, g=null;
   if(/<OFX|<STMTTRN>/i.test(text)) tx=parseOFX(text);
   else if(/^\s*!Type/i.test(text)) tx=parseQIF(text);
@@ -2066,18 +2184,21 @@ async function bankImport(file){
 }
 function bankReview(tx, g, fname){
   const used=new Set();
-  const items = tx.map(t=>{ const clean=bankClean(t.label); const c=bankGuessCat(clean, t.amount); const dup=isDuplicate(t, used);
-    return {...t, clean, cat:c, dup, on:!dup}; }).sort((a,b)=>b.date.localeCompare(a.date));
-  const allCats = [...cats('depense'), ...cats('cagnotte'), ...cats('revenu')];
+  ensureToSort();
+  const items = tx.map(t=>{ const clean=bankClean(t.label); const gc=bankGuessCat(clean, t.amount, t.label); const dup=isDuplicate(t, used), internal=isInternalTransfer(t.label);
+    return {...t, clean, cat:gc.cat, sure:gc.sure, dup, internal, on:!dup && !internal}; }).sort((a,b)=>b.date.localeCompare(a.date));
+  const allCats = [cat('aclasser'), ...cats('depense').filter(c=>c.id!=='aclasser'), ...cats('cagnotte'), ...cats('revenu')];
   const colSel = (key,label)=> g ? `<label class="small muted">${label}<select class="inp" data-col="${key}" style="padding:6px">${key!=='label'&&key!=='date'?'<option value="-1">—</option>':''}${g.header.map((h,i)=>`<option value="${i}" ${g.map[key]===i?'selected':''}>${esc(h||('Colonne '+(i+1)))}</option>`).join('')}</select></label>` : '';
   const draw = sh=>{
     const n=items.filter(x=>x.on).length, nd=items.filter(x=>x.dup).length;
-    sh.querySelector('#bk-sum').innerHTML = `${items.length} opération${items.length>1?'s':''} lue${items.length>1?'s':''}${nd?` · <b>${nd}</b> déjà saisie${nd>1?'s':''} (décochée${nd>1?'s':''})`:''}`;
+    const na=items.filter(x=>x.on && x.cat==='aclasser').length, ni=items.filter(x=>x.internal).length;
+    sh.querySelector('#bk-sum').innerHTML = `${items.length} opération${items.length>1?'s':''} lue${items.length>1?'s':''}${nd?` · <b>${nd}</b> déjà saisie${nd>1?'s':''} (décochée${nd>1?'s':''})`:''}${ni?` · <b>${ni}</b> virement${ni>1?'s':''} entre vos comptes (décoché${ni>1?'s':''})`:''}`
+      + (na?`<br>📥 <b>${na}</b> à classer : choisissez la catégorie ici, ou importez-les et classez-les ensuite une par une.`:'');
     sh.querySelector('#bk-ok').textContent = `Importer ${n} opération${n>1?'s':''}`; sh.querySelector('#bk-ok').disabled = !n;
     sh.querySelector('#bk-list').innerHTML = items.slice(0,400).map((x,i)=>`<li class="bkrow ${x.on?'':'off'}">
       <input type="checkbox" data-bon="${i}" ${x.on?'checked':''} aria-label="Importer">
       <div class="grow"><div class="row between"><input class="inp bkname" data-bname="${i}" value="${esc(x.clean)}"><b class="num ${x.amount>0?'good':''}">${x.amount>0?'+':''}${eur(x.amount)}</b></div>
-        <div class="row" style="gap:6px;margin-top:4px"><span class="small muted num" style="white-space:nowrap">${dateLabel(x.date)}${x.dup?' · <span class="warn">déjà saisie ?</span>':''}</span>
+        <div class="row" style="gap:6px;margin-top:4px"><span class="small muted num" style="white-space:nowrap">${dateLabel(x.date)}${x.dup?' · <span class="warn">déjà saisie ?</span>':''}${x.internal?' · <span class="warn">virement interne ?</span>':''}</span>
         <select class="inp bkcat" data-bcat="${i}">${allCats.map(c=>`<option value="${c.id}" ${c.id===x.cat?'selected':''}>${esc(catEmoji(c))} ${esc(c.name)}</option>`).join('')}</select></div>
         <div class="small muted ellipsis" title="${esc(x.label)}">${esc(x.label)}</div></div></li>`).join('') || `<li class="muted" style="cursor:default">Aucune opération reconnue. ${g?'Vérifiez les colonnes ci-dessus.':''}</li>`;
   };
@@ -2093,7 +2214,7 @@ function bankReview(tx, g, fname){
     sh.querySelectorAll('[data-col]').forEach(sel=>sel.onchange=()=>{ g.map[sel.dataset.col]=+sel.value; closeSheet(); bankReview(csvRows(g), g, fname); });
     sh.querySelector('#bk-list').addEventListener('change', e=>{ const t=e.target;
       if(t.dataset.bon!=null){ items[+t.dataset.bon].on=t.checked; draw(sh); }
-      if(t.dataset.bcat!=null) items[+t.dataset.bcat].cat=t.value; });
+      if(t.dataset.bcat!=null){ items[+t.dataset.bcat].cat=t.value; draw(sh); } });
     sh.querySelector('#bk-list').addEventListener('input', e=>{ const t=e.target; if(t.dataset.bname!=null) items[+t.dataset.bname].clean=t.value.slice(0,120); });
     sh.querySelector('#bk-all').onclick=()=>{ items.forEach(x=>x.on=true); draw(sh); };
     sh.querySelector('#bk-none').onclick=()=>{ items.forEach(x=>x.on=false); draw(sh); };
@@ -2101,11 +2222,39 @@ function bankReview(tx, g, fname){
     sh.querySelector('#bk-ok').onclick=()=>{
       const sel=items.filter(x=>x.on); db.settings.bankRules ||= {};
       for(const x of sel){ const k=cat(x.cat).kind;
-        db.ops.push({id:uid(), date:x.date, name:(x.clean||'Opération').trim(), amount:x.amount, cat:x.cat, month:defaultMonthFor(x.date, k==='revenu'?'revenu':'depense'), imported:true});
-        const key=bankKey(x.clean); if(key) db.settings.bankRules[key]=x.cat; }
+        db.ops.push({id:uid(), date:x.date, name:(x.clean||'Opération').trim(), amount:x.amount, cat:x.cat, month:defaultMonthFor(x.date, k==='revenu'?'revenu':'depense'), imported:true, raw:String(x.label).slice(0,160)});
+        const key=bankKey(x.clean); if(key && x.cat!=='aclasser') db.settings.bankRules[key]=x.cat; }
       db.settings.lastBankImport=todayISO(); save(); closeSheet(); animNext=true; render();
+      const left=db.ops.filter(o=>o.cat==='aclasser').length;
       toast(`${sel.length} opération${sel.length>1?'s':''} importée${sel.length>1?'s':''} 🏦`);
+      if(left) setTimeout(()=>sortSheet(), 500);
     };
+  });
+}
+
+/* ---------- « À classer » : on range les opérations une par une ---------- */
+function sortSheet(){
+  const list=db.ops.filter(o=>o.cat==='aclasser').sort((a,b)=>a.date.localeCompare(b.date));
+  if(!list.length){ closeSheet(); toast('Tout est classé ✓'); render(); return; }
+  const o=list[0], key=bankKey(o.name), similar=list.filter(x=>x!==o && key && bankKey(x.name)===key);
+  const groups=[['Dépenses du budget', cats('depense').filter(c=>c.id!=='aclasser')], ['🐷 Cagnottes', cats('cagnotte')], ['Revenus', cats('revenu')]];
+  openSheet(`<div class="row between"><h3 style="margin:0">📥 À classer</h3><span class="small muted">${list.length} restante${list.length>1?'s':''}</span></div>
+    <div class="card" style="background:var(--bg);box-shadow:none;margin:12px 0 10px">
+      <div class="row between"><input class="inp" id="so-name" value="${esc(o.name)}" style="font-weight:700;margin-right:8px"><b class="num big" style="font-size:22px;white-space:nowrap" >${o.amount>0?'+':''}${eur(o.amount)}</b></div>
+      <div class="small muted" style="margin-top:6px">${dateLabel(o.date)} ${o.date.slice(0,4)}${o.raw?` · ${esc(o.raw)}`:''}</div></div>
+    ${similar.length?`<label class="row small" style="gap:8px;margin-bottom:8px"><input type="checkbox" id="so-all" checked> Classer aussi les ${similar.length} autre${similar.length>1?'s':''} « ${esc(o.name)} »</label>`:''}
+    ${groups.map(([t,l])=>l.length?`<div class="chipgroup">${t}</div><div class="chips">${l.map(c=>`<button type="button" class="chip" data-sc="${c.id}">${ico(c,'sm')}${esc(c.name)}</button>`).join('')}</div>`:'').join('')}
+    <div class="actions"><button class="btn danger" id="so-del">Supprimer</button><button class="btn ghost" id="so-later">Plus tard</button></div>
+    <p class="small muted">L'application retient votre choix pour les prochains imports.</p>`,
+  sh=>{
+    sh.querySelectorAll('[data-sc]').forEach(b=>b.onclick=()=>{
+      const c=b.dataset.sc, nm=sh.querySelector('#so-name').value.trim().slice(0,120)||o.name;
+      const targets=[o, ...(sh.querySelector('#so-all')?.checked ? similar : [])];
+      for(const t of targets){ t.cat=c; if(t===o) t.name=nm; if(cat(c).kind==='revenu') t.month=defaultMonthFor(t.date,'revenu'); }
+      (db.settings.bankRules ||= {})[bankKey(nm)||key]=c; save(); sortSheet();
+    });
+    sh.querySelector('#so-later').onclick=()=>{ closeSheet(); render(); };
+    sh.querySelector('#so-del').onclick=()=>{ db.ops=db.ops.filter(x=>x.id!==o.id); save(); sortSheet(); };
   });
 }
 
@@ -2148,7 +2297,7 @@ function importData(file){
       }
       if(d.app!=='budget-perso' || !Array.isArray(d.ops)) throw new Error('Ce fichier ne vient pas de Mon Budget.');
       if(db && db.ops.length && !confirm(`Remplacer les données actuelles (${db.ops.length} opérations) par celles du fichier (${d.ops.length} opérations) ?`)) return;
-      db = normalize(validateImport(d)); if(!db.lastBackup) db.lastBackup = d.exportedAt || null; checkGoals(true);
+      db = normalize(validateImport(d)); if(!db.lastBackup) db.lastBackup = d.exportedAt || null; syncPendingAllocs(); checkGoals(true);
       save(); view='mois'; curMonth=todayMonth(); render(); toast(`${d.ops.length} opérations importées`);
     }catch(e){ alert('Import impossible : '+e.message); }
   };
@@ -2177,6 +2326,7 @@ document.addEventListener('click', e=>{
     case 'recok': { e.stopPropagation(); const r=db.recurring.find(x=>x.id===id); db.ops.push(recurringOp(r,curMonth)); save(); render(); toast(`${r.name} validé`); break; }
     case 'recedit': { const r=db.recurring.find(x=>x.id===id); opForm(recurringOp(r,curMonth)); break; }
     case 'calday': daySheet(id); break;
+    case 'sortnow': sortSheet(); break;
     case 'memo': memoSheet(curMonth); break;
     case 'recskip': e.stopPropagation(); skipRec(id, el.dataset.m || curMonth); break;
     case 'recunskip': unskipRec(id, el.dataset.m || curMonth); break;
@@ -2322,7 +2472,7 @@ function applyTheme(){
 darkMQ.addEventListener?.('change', applyTheme);
 
 /* ---------- démarrage ---------- */
-load(); if(db){ normalize(db); checkGoals(true); save(); }
+load(); if(db){ normalize(db); syncPendingAllocs(); checkGoals(true); save(); }
 const START_ACTION = new URLSearchParams(location.search).get('action');
 render();
 if(lockSet()) showLock();

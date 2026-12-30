@@ -237,6 +237,32 @@ textarea.inp{resize:vertical;font:inherit}
 .bkrow input[type=checkbox]{width:20px;height:20px;margin-top:8px;flex:none;accent-color:var(--accent)}
 .bkname{padding:6px 8px;font-size:14px;font-weight:600;margin-right:8px}
 .bkcat{padding:5px 8px;font-size:13px}
+.donut{width:130px;height:130px;border-radius:50%;display:grid;place-items:center;flex:none}
+.donut span{width:86px;height:86px;border-radius:50%;background:var(--card);display:grid;place-items:center;font-weight:800;font-size:12.5px;text-align:center}
+.leg{font-size:13px;display:grid;gap:3px}.leg i{display:inline-block;width:10px;height:10px;border-radius:3px;margin-right:6px;vertical-align:-1px}
+.heat{display:grid;grid-template-columns:repeat(27,1fr);gap:3px}.heat i{aspect-ratio:1;border-radius:3px;background:var(--line)}
+.badgegrid{display:grid;grid-template-columns:repeat(auto-fill,minmax(96px,1fr));gap:8px}
+.badge{background:var(--bg);border-radius:16px;padding:12px 6px;text-align:center;font-size:12px;font-weight:700}.badge .e{font-size:28px;display:block}.badge small{display:block;font-weight:500;color:var(--muted);font-size:10.5px;margin-top:2px}.badge.off{opacity:.35;filter:grayscale(1)}
+.emojimosaic{font-size:15px;line-height:1.35;letter-spacing:1px;word-break:break-all;max-height:220px;overflow:auto}.emojimosaic.big{font-size:17px;max-height:none;overflow:hidden;flex:1}
+#story{position:fixed;inset:0;z-index:96;background:#000;display:flex;align-items:center;justify-content:center}
+.stbox{position:relative;width:100%;max-width:460px;height:100%;max-height:860px;color:#fff;display:flex;flex-direction:column;padding:46px 24px 26px;overflow:hidden}
+@media (min-width:500px){.stbox{border-radius:26px;height:92vh}}
+.stbox .bars{position:absolute;top:14px;left:14px;right:14px;display:flex;gap:4px}.stbox .bars i{flex:1;height:3px;border-radius:3px;background:rgba(255,255,255,.35);overflow:hidden;position:relative}
+.stbox .bars i.on{background:#fff}.stbox .bars i.run::after{content:"";position:absolute;inset:0;background:#fff;transform-origin:left;animation:stbar 7s linear forwards}
+@keyframes stbar{from{transform:scaleX(0)}}
+.stclose{position:absolute;top:24px;right:16px;z-index:3;border:0;background:rgba(0,0,0,.2);color:#fff;width:34px;height:34px;border-radius:50%;font-size:16px;cursor:pointer}
+.stin{display:flex;flex-direction:column;flex:1;position:relative;z-index:2;pointer-events:none;animation:rise .45s ease-out}.stin button{pointer-events:auto}
+.stnav{position:absolute;inset:0;display:flex;z-index:1}.stnav span{flex:1;cursor:pointer}.stnav span:first-child{flex:.45}
+.stbox small{opacity:.85;font-weight:800;letter-spacing:.08em;text-transform:uppercase;font-size:12px}
+.stbox .huge{font-size:52px;font-weight:900;line-height:1.04;letter-spacing:-.03em;margin:10px 0}
+.stbox .mid{font-size:30px;font-weight:900;line-height:1.12;margin:8px 0}
+.stbox p{margin:6px 0;font-size:16px;line-height:1.4}.stbox .em{font-size:72px;line-height:1;margin:10px 0;animation:pop .6s cubic-bezier(.2,1.4,.4,1) both}
+.stbox .foot{margin-top:auto;font-size:13px;opacity:.85}
+.stbox .chiprow{display:flex;flex-wrap:wrap;gap:6px;margin-top:8px}.stbox .chiprow span{background:rgba(255,255,255,.2);border-radius:99px;padding:6px 12px;font-size:14px;font-weight:700}
+.stbox .minibars{display:flex;align-items:flex-end;gap:5px;height:150px;margin:14px 0 4px}.stbox .minibars i{flex:1;background:rgba(255,255,255,.85);border-radius:5px 5px 2px 2px;animation:grow .8s both;transform-origin:bottom}
+.stbox .minibars i.hi{background:#ffd56b}.stbox .mlab{display:flex;gap:5px;font-size:11px;opacity:.85}.stbox .mlab span{flex:1;text-align:center}
+.s1{background:linear-gradient(160deg,#b3262d,#5e1418)}.s2{background:linear-gradient(160deg,#2b6f5d,#123c33)}.s3{background:linear-gradient(160deg,#d0873a,#7a3e10)}
+.s4{background:linear-gradient(160deg,#3a5fae,#1b2c57)}.s5{background:linear-gradient(160deg,#8a4fc0,#3b1d5c)}.s6{background:linear-gradient(160deg,#c8325a,#5a1228)}.s7{background:linear-gradient(160deg,#1f6f5c,#0d3027)}
 .emojigrid{display:grid;grid-template-columns:repeat(8,1fr);gap:6px;margin-top:8px}
 .emojigrid button{border:0;background:var(--bg);border-radius:10px;font-size:20px;padding:6px 0;cursor:pointer}
 @media (prefers-reduced-motion: reduce){.anim *{animation:none!important}#splash{display:none}}
@@ -258,7 +284,7 @@ textarea.inp{resize:vertical;font:inherit}
    l'appareil. Rien n'est envoyé sur Internet.
    ===================================================================== */
 const KEY = 'budget-perso-v1';
-const APP_VERSION = 18;   // à augmenter à chaque nouvelle version (et dans version.txt)
+const APP_VERSION = 20;   // à augmenter à chaque nouvelle version (et dans version.txt)
 const MONTHS_FR = ['janvier','février','mars','avril','mai','juin','juillet','août','septembre','octobre','novembre','décembre'];
 const COLORS = ['#8a7f72','#b0683a','#b8892b','#4f8a5b','#7d5ba6','#b3557a','#a0526b','#3f6fa8','#3d8f86','#9a4f63','#36689e','#6b7280','#2f8fcf','#d0873a','#3a9b6a','#8c6bd1','#c45a5a'];
 
@@ -343,6 +369,7 @@ function validateImport(d){
   if(st.startMonth && !MON.test(st.startMonth) || st.loanStart && !MON.test(st.loanStart)) bad('réglages');
   for(const [c,v] of Object.entries(st.startBalances||{})) if(!ID.test(c)||!num(v)) bad('cagnotte');
   for(const e of st.loanSchedule||[]) if(!DAY.test(e.d)||!num(e.pay)||!num(e.rest)) bad('échéancier');
+  if(st.recapSeen!=null && typeof st.recapSeen!=='object') delete st.recapSeen;
   if(st.lock && (typeof st.lock.pinHash!=='string' || typeof st.lock.salt!=='string')) delete st.lock;
   if(st.firstName!=null) st.firstName=String(st.firstName).slice(0,30);
   if(st.bankRules!=null){ if(typeof st.bankRules!=='object') st.bankRules={}; for(const [k,v] of Object.entries(st.bankRules)) if(!ID.test(v)||k.length>80) delete st.bankRules[k]; }
@@ -430,6 +457,15 @@ function monthDiff(a,b){ const [ya,ma]=a.split('-').map(Number), [yb,mb]=b.split
          'manual:<id>' (ajustement / répartition à la main) · 'del:<id>' (objectif supprimé redistribué)
    Montant d'un objectif = somme de ses lignes. Non affecté = solde de la cagnotte − objectifs. */
 function potGoals(pot){ return cat(pot).goals || []; }
+function potBalanceAt(id, m){
+  const sm=db.settings.startMonth||'';
+  if(!sm || m >= addMonth(sm,-1)) return m >= sm ? potBalance(id, m) : (db.settings.startBalances[id]||0);
+  // avant le départ : solde de départ − mouvements des mois suivants jusqu'au départ
+  let bal=db.settings.startBalances[id]||0;
+  for(const [k,md] of Object.entries(db.months)) if(k>m && k<sm) bal-=(md.savings?.[id]||0)+(md.closeSavings?.[id]||0);
+  for(const o of db.ops) if(o.cat===id && o.month>m && o.month<sm) bal-=o.amount;
+  return round2(bal);
+}
 function goalSaved(pot, gid, upTo, exclSrc){
   const sm=db.settings.startMonth||'';
   let t=0; for(const e of db.goalLedger) if(e.pot===pot && e.goal===gid && e.month>=sm && (!upTo||e.month<=upTo) && e.src!==exclSrc) t+=e.amount; return round2(t);
@@ -544,7 +580,7 @@ function renderTabs(){
   const items=[['mois','Mois'],['cagnottes','Cagnottes'],['+',''],['ops','Opérations'],['bilan','Bilan']];
   t.innerHTML = items.map(([k,l])=> k==='+'
     ? `<button class="plus" data-act="add" aria-label="Ajouter une opération"><span class="b">+</span></button>`
-    : `<button data-tab="${k}" class="${view===k?'on':''}">${ICONS[k]}<span>${l}</span></button>`).join('');
+    : `<button data-tab="${k}" class="${view===k||(k==='bilan'&&view==='annee')?'on':''}">${ICONS[k]}<span>${l}</span></button>`).join('');
 }
 function setView(v){ view=v; animNext=true; render(); window.scrollTo(0,0); }
 let animNext = true;
@@ -567,8 +603,8 @@ function render(){
   const tabs=document.getElementById('tabs'), fab=document.getElementById('fab');
   if(!db){ tabs.hidden=true; fab.hidden=true; app.innerHTML = renderWelcome(); return; }
   tabs.hidden=false; fab.hidden=false; renderTabs();
-  app.innerHTML = ({mois:renderMonth, cagnottes:renderPots, ops:renderOps, bilan:renderBilan, reglages:renderSettings})[view]();
-  if(view==='bilan') mountCharts();
+  app.innerHTML = ({mois:renderMonth, cagnottes:renderPots, ops:renderOps, bilan:renderBilan, annee:renderAnnee, reglages:renderSettings})[view]();
+  if(view==='bilan' || view==='annee') mountCharts();
   runAnimations();
 }
 
@@ -736,6 +772,11 @@ function renderMonth(){
     ${md.closed?'':`<div class="bar"><i style="width:${Math.min(100, st.prevu? st.reel/st.prevu*100:0)}%;background:${st.reel>st.prevu?'var(--bad)':'var(--accent)'}"></i></div>
     <div class="small num" style="margin-top:6px;opacity:.8">${eur(st.reel)} dépensés sur ${eur(st.prevu)} prévus</div>`}
   </div>`;
+
+  // Rétrospective de fin d'année
+  { const t=todayISO(), md2=+t.slice(5,7)*100+ +t.slice(8,10), y = md2>=1220 ? +t.slice(0,4) : md2<=115 ? +t.slice(0,4)-1 : null;
+    if(y && yearHasData(y) && !db.settings.recapSeen?.[y]) h += `<div class="hero" style="padding:16px"><span class="deco">🎉</span><small>C'est le moment</small>
+      <div class="big" style="font-size:22px;margin:4px 0 10px">Ta rétrospective ${y} est prête</div><div class="row" style="gap:8px;position:relative"><button class="btn sm" data-act="story" data-id="${y}">▶︎ La voir</button><button class="btn sm ghost" data-act="recaplater" data-id="${y}">Plus tard</button></div></div>`; }
 
   // Opérations à classer
   { const n=db.ops.filter(o=>o.cat==='aclasser').length;
@@ -1059,6 +1100,237 @@ function renderOps(){
   return h + out;
 }
 
+/* ================= Récap de l'année ================= */
+const WEEKDAYS=['lundi','mardi','mercredi','jeudi','vendredi','samedi','dimanche'];
+const SEASONS=[['hiver','❄️',[12,1,2]],['printemps','🌸',[3,4,5]],['été','☀️',[6,7,8]],['automne','🍂',[9,10,11]]];
+function yearHasData(y){ return db.ops.some(o=>o.month.startsWith(String(y))); }
+function yearStats(y){
+  const now=todayMonth(), Y=String(y), months=[...Array(12)].map((_,i)=>`${Y}-${String(i+1).padStart(2,'0')}`);
+  const ops=db.ops.filter(o=>o.month.startsWith(Y) && o.month<=now), K=o=>cat(o.cat).kind;
+  const dep=ops.filter(o=>K(o)==='depense'), rev=ops.filter(o=>K(o)==='revenu'), pot=ops.filter(o=>K(o)==='cagnotte');
+  const sum=l=>round2(l.reduce((a,o)=>a+o.amount,0));
+  const spent=round2(-sum(dep)), income=sum(rev), diff=round2(income-spent), rate=income>0?diff/income:0;
+  const mSp=months.map(m=>m<=now?monthSpent(m):0), mInc=months.map(m=>m<=now?monthIncome(m):0);
+  const lastData=months.filter(m=>m<=now && ops.some(o=>o.month===m)).pop();
+  const dataMonths=lastData ? months.filter(m=>m<=lastData) : [];            // janvier → dernier mois rempli
+  const emptyMonths=dataMonths.filter(m=>!ops.some(o=>o.month===m));
+  const green=dataMonths.filter(m=>ops.some(o=>o.month===m) && monthIncome(m)>=monthSpent(m)).length;
+  const expenses=[...dep,...pot].filter(o=>o.amount<0), depExp=dep.filter(o=>o.amount<0);
+  const ticket=depExp.length?round2(-sum(depExp)/depExp.length):0;
+  const byCat=db.categories.filter(c=>c.kind==='depense').map(c=>({c, v:round2(-sum(dep.filter(o=>o.cat===c.id)))})).filter(x=>x.v>0).sort((a,b)=>b.v-a.v);
+  const recC=new Set(db.recurring.map(r=>r.cat));
+  const topVar=byCat.find(x=>!recC.has(x.c.id) && x.c.id!=='aclasser');
+  const g={}; for(const o of depExp){ if(o.recId || recC.has(o.cat) || o.cat==='aclasser') continue; const k=normName(o.name); if(!k) continue;
+    (g[k] ||= {label:cleanName(o.name), n:0, t:0, cat:o.cat}); g[k].n++; g[k].t=round2(g[k].t-o.amount); }
+  const merchants=Object.values(g).sort((a,b)=>b.n-a.n||b.t-a.t);
+  const biggest=[...expenses].sort((a,b)=>a.amount-b.amount)[0]||null;
+  const wm=dataMonths.map(m=>({m, v:monthSpent(m)})).filter(x=>x.v>0);
+  const maxM=wm.reduce((a,x)=>!a||x.v>a.v?x:a,null), minM=wm.reduce((a,x)=>!a||x.v<a.v?x:a,null);
+  const wd=[0,0,0,0,0,0,0]; for(const o of depExp){ const [yy,mm,dd]=o.date.split('-').map(Number); wd[(new Date(yy,mm-1,dd).getDay()+6)%7]-=o.amount; }
+  const wdMax=wd.indexOf(Math.max(...wd));
+  const days=new Set(depExp.map(o=>o.date)), sortedDays=[...days].sort(); let streak=0, cur=0;
+  const lastOp=ops.reduce((a,o)=>o.date>a?o.date:a,'');
+  if(sortedDays.length){ const end=[todayISO(),`${Y}-12-31`,lastOp].sort()[0]; for(let d=sortedDays[0]; d<=end; d=isoAdd(d,1)){ cur=days.has(d)?0:cur+1; if(cur>streak) streak=cur; } }
+  const weeks=[...Array(53)].map(()=>0); for(const o of depExp){ const [yy,mm,dd]=o.date.split('-').map(Number); if(yy!==+Y) continue; const doy=(new Date(yy,mm-1,dd)-new Date(yy,0,1))/864e5; weeks[Math.min(52,Math.floor(doy/7))]-=o.amount; }
+  const bakery=depExp.filter(o=>/boulang/i.test(o.name)), restos=depExp.filter(o=>o.cat==='resto'), small=depExp.filter(o=>-o.amount<5);
+  const aboCats=new Set(db.categories.filter(c=>c.id==='abo'||/abonnement/i.test(c.name)).map(c=>c.id)), aboG={};
+  for(const o of depExp) if(aboCats.has(o.cat)){ const lbl=cleanName(o.name)||o.name, k=normName(lbl).replace(/[^a-z0-9]/g,'')||lbl; (aboG[k] ||= {k:lbl, v:0}); aboG[k].v=round2(aboG[k].v-o.amount); }
+  const subs=Object.values(aboG).sort((a,b)=>b.v-a.v);
+  const pvr=db.categories.filter(c=>c.kind==='depense' && c.id!=='aclasser').map(c=>{ const ms=dataMonths.filter(m=>budgetOf(m,c.id)>0); if(!ms.length) return null;
+    const over=ms.filter(m=>catSpent(m,c.id)>budgetOf(m,c.id)+0.004).length, margin=round2(ms.reduce((a,m)=>a+budgetOf(m,c.id)-catSpent(m,c.id),0)/ms.length);
+    return {c, n:ms.length, over, margin}; }).filter(Boolean).sort((a,b)=>b.over-a.over||a.margin-b.margin);
+  const seasons=SEASONS.map(([n,e,ms])=>({n,e,v:round2(ms.reduce((a,mo)=>a+mSp[mo-1],0))})).filter(x=>x.v>0).sort((a,b)=>b.v-a.v);
+  const savings=dataMonths.map(m=>({m, v:round2((db.settings.accountSavings||0)+cats('cagnotte').reduce((a,c)=>a+potBalanceAt(c.id,m),0))}));
+  const pots=cats('cagnotte').map(c=>{ let added=0; for(const m of months){ const md=db.months[m]; if(md && m<=now) added+=(md.savings?.[c.id]||0)+(md.closeSavings?.[c.id]||0); }
+    return {c, added:round2(added), taken:round2(-sum(pot.filter(o=>o.cat===c.id && o.amount<0)))}; }).filter(x=>x.added||x.taken);
+  const goalsDone=cats('cagnotte').flatMap(c=>(c.goals||[]).filter(g=>g.reached).map(g=>g.name));
+  const emojis=expenses.slice().sort((a,b)=>a.date.localeCompare(b.date)).map(o=>catEmoji(cat(o.cat)));
+  const habitM=merchants.find(m=>m.n>=5 && m.t/m.n<15) || merchants[0];
+  const share=id=>spent?(byCat.find(x=>x.c.id===id)?.v||0)/spent:0;
+  const potTaken=Object.fromEntries(pots.map(x=>[x.c.id,x.taken]));
+  const persona = (potTaken.c_appart||0)>1000 ? {e:'🔑',n:'La bâtisseuse',d:"Une année à construire ton chez-toi, sans te mettre dans le rouge."}
+    : (potTaken.c_voyage||0)>500 ? {e:'✈️',n:"L'aventurière",d:'Tes cagnottes ont servi à voir du pays.'}
+    : rate>=0.3 ? {e:'🐿️',n:"L'écureuil",d:'Tu mets de côté plus de 30 % de ce que tu gagnes.'}
+    : share('resto')+share('loisir')>0.12 ? {e:'🍽️',n:"L'épicurienne",d:'Les bons moments passent avant tout (et tu as bien raison).'}
+    : {e:'🛒',n:'La gourmande organisée',d:'Des courses régulières et un budget tenu.'};
+  const overNone=dataMonths.some(m=>!db.categories.some(c=>c.kind==='depense' && budgetOf(m,c.id)>0 && catSpent(m,c.id)>budgetOf(m,c.id)+0.004));
+  const noResto=dataMonths.some(m=>!depExp.some(o=>o.month===m && o.cat==='resto'));
+  const subsTot=round2(subs.reduce((a,x)=>a+x.v,0));
+  const badges=[
+    {e:'🟢', n:'Toujours dans le vert', on:dataMonths.length>0 && green===dataMonths.length, d:`${green} mois sur ${dataMonths.length}`},
+    {e:'🐷', n:'Épargnante', on:rate>=0.3, d:`${Math.round(rate*100)} % épargné`},
+    {e:'🧾', n:'Régularité', on:ops.length>=200, d:`${ops.length} saisies`},
+    {e:'🎯', n:'Objectif atteint', on:goalsDone.length>0 || (potTaken.c_appart||0)>1000, d:goalsDone[0]||(potTaken.c_appart>1000?'Futur appart':'')},
+    {e:'🧊', n:'Mois sans resto', on:noResto, d:'au moins un mois'},
+    {e:'✅', n:'Zéro dépassement', on:overNone, d:'un mois parfait'},
+    {e:'🧘', n:'Série zen', on:streak>=7, d:`${streak} jours sans dépense`},
+    {e:'📺', n:'Abonnements maîtrisés', on:subsTot>0 && subsTot<400, d:`${eur(subsTot)} sur l'année`},
+  ];
+  const nd=Math.max(1,dataMonths.length), restoPM=restos.length/nd;
+  const challenges=[];
+  if(topVar) challenges.push({e:catEmoji(topVar.c), t:`−10 % de ${topVar.c.name}`, d:`soit environ ${eur(topVar.v/nd*0.9)} par mois au lieu de ${eur(topVar.v/nd)}`});
+  if(restoPM>=1){ const mx=Math.max(1,Math.round(restoPM)-1); challenges.push({e:'🍽️', t:`${mx} resto${mx>1?'s':''} par mois maximum`, d:`tu en as fait ${restos.length} cette année (${restoPM.toFixed(1).replace('.',',')} par mois)`}); }
+  const worst=pvr.find(x=>x.over>0); if(worst) challenges.push({e:catEmoji(worst.c), t:`Tenir le budget ${worst.c.name}`, d:`dépassé ${worst.over} mois sur ${worst.n} cette année`});
+  challenges.push({e:'🐷', t:`Viser ${Math.min(60,Math.round(rate*100)+3)} % d'épargne`, d:`cette année : ${Math.round(rate*100)} %`});
+  if(subs.length) challenges.push({e:'📺', t:'Faire le tri dans les abonnements', d:`${subs.length} abonnement${subs.length>1?'s':''} · ${eur(subsTot)} par an`});
+  // année précédente
+  let prev=null; if(new Set(db.ops.filter(o=>o.month.startsWith(String(+Y-1))).map(o=>o.month)).size>=3){ const P=String(+Y-1), pops=db.ops.filter(o=>o.month.startsWith(P)), pdep=pops.filter(o=>K(o)==='depense'), prev_sp=round2(-sum(pdep)), prev_in=sum(pops.filter(o=>K(o)==='revenu'));
+    prev={y:+Y-1, spent:prev_sp, rate:prev_in>0?(prev_in-prev_sp)/prev_in:0, months:new Set(pops.map(o=>o.month)).size, cat:Object.fromEntries(db.categories.map(c=>[c.id, round2(-sum(pdep.filter(o=>o.cat===c.id)))]))}; }
+  return {y:+Y, months, dataMonths, ops, spent, income, diff, rate, mSp, mInc, green, ticket, byCat, topVar, merchants, topM:merchants[0], biggest, maxM, minM,
+    wdMax, wd, streak, weeks, bakery, restos, small, subs, subsTot, pvr, seasons, savings, pots, goalsDone, emojis, habitM, persona, badges, challenges, prev,
+    avgMonth: dataMonths.length?round2(spent/dataMonths.length):0, nDays:days.size, emptyMonths};
+}
+function habitEquiv(t){ const opts=[[11,'places de ciné','🎬'],[25,'menus resto','🍽️'],[60,'concerts','🎤'],[90,'week-ends Ouigo','🚄']]; const o=opts.filter(x=>t/x[0]>=2).pop()||opts[0]; return `≈ ${Math.max(1,Math.round(t/o[0]))} ${o[1]} ${o[2]}`; }
+function donutCSS(byCat, total){ let acc=0; const parts=byCat.slice(0,6).map(x=>{ const a=acc; acc+=x.v/total*100; return `${x.c.color} ${a.toFixed(2)}% ${acc.toFixed(2)}%`; }); if(acc<100) parts.push(`var(--line) ${acc.toFixed(2)}% 100%`); return `conic-gradient(${parts.join(',')})`; }
+
+let recapYear=null;
+function renderAnnee(){
+  for(const k of Object.keys(CHART_DATA)) delete CHART_DATA[k];
+  const years=[...new Set(db.ops.map(o=>+o.month.slice(0,4)))].sort(); recapYear ||= +todayMonth().slice(0,4);
+  if(!years.includes(recapYear) && years.length) recapYear=years[years.length-1];
+  const st=yearStats(recapYear), Y=st.y, ML=m=>MONTHS_FR[+m.slice(5,7)-1];
+  let h=`<header class="top"><button class="iconbtn" data-tab="bilan" aria-label="Retour">‹</button><h1>Mon année ${Y}</h1>
+    <span class="row" style="gap:6px"><button class="iconbtn" style="width:34px;height:34px" data-act="ryear" data-id="-1" ${Y<=years[0]?'disabled':''}>‹</button><button class="iconbtn" style="width:34px;height:34px" data-act="ryear" data-id="1" ${Y>=years[years.length-1]?'disabled':''}>›</button></span></header>`;
+  if(!st.ops.length) return h+`<div class="card">${emptyState(`Pas encore de données pour ${Y}.`)}</div>`;
+  h+=`<div class="hero"><span class="deco">🎉</span><small>Rétrospective</small><div class="big" style="font-size:28px">Ton année ${Y}</div>
+    <div class="pills"><span class="pill">${st.dataMonths.length} mois</span><span class="pill">${st.ops.length} opérations</span><span class="pill">${st.nDays} jours avec dépense</span></div>
+    <button class="btn" data-act="story" style="margin-top:14px;position:relative">▶︎ Lancer la rétrospective</button></div>`;
+  if(st.emptyMonths.length) h+=`<p class="small muted" style="margin:-4px 0 12px">Aucune opération en ${st.emptyMonths.map(ML).join(', ')} : importez le relevé correspondant (🏦) pour compléter.</p>`;
+  // 1. chiffres clés
+  h+=`<div class="card"><h2>${Y} en un coup d'œil</h2><div class="tiles">
+    <div class="tile"><b>${eur(st.income)}</b><span>revenus</span></div><div class="tile"><b>${eur(st.spent)}</b><span>dépensé</span></div><div class="tile"><b class="${st.rate>=0?'good':'bad'}">${Math.round(st.rate*100)} %</b><span>épargné</span></div>
+    <div class="tile"><b>${eur(st.avgMonth)}</b><span>par mois</span></div><div class="tile"><b>${st.green} / ${st.dataMonths.length}</b><span>mois dans le vert</span></div><div class="tile"><b>${eur(st.ticket)}</b><span>ticket moyen</span></div></div></div>`;
+  // 2. mois par mois
+  CHART_DATA.y1={def:Math.max(0,st.months.findIndex(m=>m===st.maxM?.m)), text:i=>`<b>${monthLabel(st.months[i])}</b> · dépensé ${eur(st.mSp[i])} · revenus ${eur(st.mInc[i])}`};
+  h+=`<div class="card"><h2>Dépenses par mois</h2><div class="legend"><span><i style="background:var(--accent)"></i>Dépenses du budget</span><span><i class="line" style="background:var(--ink)"></i>Revenus</span></div>
+    <div class="readout" id="y1-ro"></div>${barChart('y1', st.months, st.mSp, st.mInc, {label:'Dépenses par mois'})}
+    ${tableHTML(['Mois','Dépensé','Revenus'], st.months.map((m,i)=>[monthLabel(m), eur(st.mSp[i]), eur(st.mInc[i])]))}</div>`;
+  // 3. répartition
+  h+=`<div class="card"><h2>Où est parti l'argent</h2><div class="row" style="gap:16px;align-items:center"><div class="donut" style="background:${donutCSS(st.byCat, st.spent)}"><span class="num">${eur(st.spent)}</span></div>
+    <div class="leg">${st.byCat.slice(0,6).map(x=>`<span><i style="background:${x.c.color}"></i>${esc(x.c.name)} <b class="num">${Math.round(x.v/st.spent*100)} %</b></span>`).join('')}${st.byCat.length>6?`<span><i style="background:var(--line)"></i>Autres</span>`:''}</div></div>
+    ${tableHTML(['Catégorie','Montant','Part'], st.byCat.map(x=>[esc(x.c.name), eur(x.v), Math.round(x.v/st.spent*100)+' %']))}</div>`;
+  // 4. records
+  h+=`<div class="card"><h2>Mes records</h2><ul class="list">
+    ${st.topM?`<li class="row between" style="cursor:default"><span>🛒 Commerce n°1</span><b>${esc(st.topM.label)} · ${st.topM.n}×</b></li>`:''}
+    ${st.biggest?`<li class="row between" style="cursor:default"><span>💸 Plus grosse dépense</span><b>${esc(cleanName(st.biggest.name))} · ${eur(-st.biggest.amount)}</b></li>`:''}
+    ${st.maxM?`<li class="row between" style="cursor:default"><span>📈 Mois le plus dépensier</span><b>${ML(st.maxM.m)} · ${eur(st.maxM.v)}</b></li>`:''}
+    ${st.minM?`<li class="row between" style="cursor:default"><span>🧘 Mois le plus sobre</span><b>${ML(st.minM.m)} · ${eur(st.minM.v)}</b></li>`:''}
+    <li class="row between" style="cursor:default"><span>📅 Jour le plus dépensier</span><b>${WEEKDAYS[st.wdMax]}</b></li>
+    <li class="row between" style="cursor:default"><span>🌿 Plus longue série sans dépense</span><b>${st.streak} jours</b></li>
+    <li class="row between" style="cursor:default"><span>🥖 Passages à la boulangerie</span><b>${st.bakery.length}</b></li>
+    <li class="row between" style="cursor:default"><span>☕ Petites dépenses (moins de 5 €)</span><b>${st.small.length}</b></li></ul></div>`;
+  // 5. calendrier de l'année
+  const wmax=Math.max(1,...st.weeks);
+  h+=`<div class="card"><h2>Calendrier de l'année</h2><div class="heat">${st.weeks.map((v,i)=>`<i title="Semaine ${i+1} : ${eur(v)}" style="${v>0?`background:color-mix(in srgb, var(--accent) ${Math.round(15+v/wmax*80)}%, var(--card))`:''}"></i>`).join('')}</div>
+    <p class="small muted" style="margin:8px 0 0">Une case par semaine, de janvier à décembre : plus c'est foncé, plus la semaine a coûté.</p></div>`;
+  // 6. saisons
+  if(st.seasons.length) h+=`<div class="card"><h2>Saison la plus chère</h2><div class="tiles" style="grid-template-columns:repeat(${Math.min(4,st.seasons.length)},1fr)">${st.seasons.map((x,i)=>`<div class="tile" ${i===0?'style="outline:2px solid var(--accent)"':''}><b style="font-size:22px">${x.e}</b><span>${x.n}</span><b>${eur(x.v)}</b></div>`).join('')}</div></div>`;
+  // 7. abonnements
+  if(st.subs.length) h+=`<div class="card"><div class="row between"><h2 style="margin:0">Abonnements sur l'année</h2><b class="num">${eur(st.subsTot)}</b></div><ul class="list" style="margin-top:6px">${st.subs.map(x=>`<li class="row between" style="cursor:default"><span>📺 ${esc(x.k)}</span><b class="num">${eur(x.v)}</b></li>`).join('')}</ul></div>`;
+  // 8. prévu vs réel
+  if(st.pvr.length) h+=`<div class="card"><h2>Prévu vs réel</h2><table class="data"><tr><th>Catégorie</th><th>Dépassé</th><th>Marge / mois</th></tr>${st.pvr.map(x=>`<tr><td><span class="row" style="gap:6px">${ico(x.c,'sm')}${esc(x.c.name)}</span></td><td class="${x.over?'bad':'good'}">${x.over} / ${x.n} mois</td><td class="${x.margin<0?'bad':''}">${x.margin>=0?'+':''}${eur(x.margin)}</td></tr>`).join('')}</table>
+    <p class="small muted" style="margin:8px 0 0">Combien de mois la catégorie a dépassé son budget, et ce qu'il restait en moyenne.</p></div>`;
+  // 9. épargne
+  if(st.savings.length>1){ CHART_DATA.y2={def:st.savings.length-1, text:i=>`<b>${monthLabel(st.savings[i].m)}</b> · ${eur(st.savings[i].v)}`};
+    h+=`<div class="card"><h2>Évolution de l'épargne</h2><p class="small muted" style="margin:-4px 0 6px">Épargne du compte + cagnottes, en fin de mois (reconstituée à partir de vos soldes de départ et de vos opérations).${(()=>{ const sm=db.settings.startMonth||'', pre=st.dataMonths.filter(m=>m<sm); return pre.length && !pre.some(m=>Object.values(db.months[m]?.savings||{}).some(v=>v)) ? ` <b>Avant ${monthLabel(sm,true)} ${sm.slice(0,4)}, les versements mensuels n'étaient pas détaillés : la courbe y est approximative.</b>` : ''; })()}</p><div class="readout" id="y2-ro"></div>${lineChart('y2', st.savings.map(x=>x.m), st.savings.map(x=>x.v), -1, {label:"Évolution de l'épargne"})}</div>`; }
+  // 10. cagnottes
+  if(st.pots.length) h+=`<div class="card"><h2>Cagnottes</h2><table class="data"><tr><th>Cagnotte</th><th>Versé</th><th>Utilisé</th></tr>${st.pots.map(x=>`<tr><td><span class="row" style="gap:6px">${ico(x.c,'sm')}${esc(x.c.name)}</span></td><td class="good">+${eur(x.added)}</td><td>${x.taken?'−'+eur(x.taken):'—'}</td></tr>`).join('')}</table>
+    ${st.goalsDone.length?`<p class="small" style="margin:8px 0 0">🎯 Objectifs atteints : ${st.goalsDone.map(esc).join(', ')}</p>`:''}</div>`;
+  // 11. personnage + habitude
+  h+=`<div class="card"><h2>Ton personnage de l'année</h2><div class="row" style="gap:14px"><span style="font-size:52px">${st.persona.e}</span><div><b style="font-size:18px">${st.persona.n}</b><div class="small muted">${st.persona.d}</div></div></div>
+    ${st.habitM?`<div class="banner" style="margin:12px 0 0"><span class="grow small">💡 <b>Le coût d'une habitude</b> : ${esc(st.habitM.label)}, ${st.habitM.n} fois pour ${eur(st.habitM.t)}, ${habitEquiv(st.habitM.t)}.</span></div>`:''}</div>`;
+  // 12. emojis
+  h+=`<div class="card"><h2>Ton année en emojis</h2><div class="emojimosaic">${st.emojis.slice(0,600).join('')}</div><p class="small muted" style="margin:8px 0 0">Un emoji par dépense, dans l'ordre de l'année.</p></div>`;
+  // 13. badges
+  h+=`<div class="card"><h2>Badges</h2><div class="badgegrid">${st.badges.map(b=>`<div class="badge ${b.on?'':'off'}"><span class="e">${b.e}</span>${b.n}<small>${esc(b.d||'')}</small></div>`).join('')}</div></div>`;
+  // 14. défis
+  h+=`<div class="card"><h2>Défis pour ${Y+1}</h2><ul class="list">${st.challenges.slice(0,4).map(c=>`<li class="row" style="cursor:default"><span style="font-size:22px">${c.e}</span><span class="grow"><b>${esc(c.t)}</b><br><span class="small muted">${esc(c.d)}</span></span></li>`).join('')}</ul></div>`;
+  // 15. comparaison
+  if(st.prev){ const P=st.prev, d=pctDelta(st.spent,P.spent);
+    h+=`<div class="card"><h2>${Y} vs ${P.y}</h2><ul class="list"><li class="row between" style="cursor:default"><span>Dépenses du budget</span><b>${deltaHTML(d)}</b></li>
+      <li class="row between" style="cursor:default"><span>Taux d'épargne</span><b>${Math.round(P.rate*100)} % → ${Math.round(st.rate*100)} %</b></li>
+      ${st.byCat.slice(0,5).map(x=>`<li class="row between" style="cursor:default"><span>${esc(x.c.name)}</span><b>${deltaHTML(pctDelta(x.v, P.cat[x.c.id]||0))}</b></li>`).join('')}</ul>
+      ${P.months!==st.dataMonths.length?`<p class="small muted" style="margin:6px 0 0">Attention : ${P.months} mois de données en ${P.y} contre ${st.dataMonths.length} en ${Y}.</p>`:''}</div>`; }
+  // 16. partage
+  h+=`<div class="card"><h2>Image à partager</h2><p class="small muted" style="margin-top:0">Une carte récap à enregistrer dans la galerie ou à envoyer.</p>
+    <div class="actions" style="margin-top:0"><button class="btn sec" data-act="shareimg" data-id="1">Avec les montants</button><button class="btn ghost" data-act="shareimg" data-id="0">Sans montants</button></div></div>`;
+  return h;
+}
+
+/* ---------- stories plein écran ---------- */
+function storySlides(st){
+  const Y=st.y, ML=m=>MONTHS_FR[+m.slice(5,7)-1], mx=Math.max(1,...st.mSp);
+  const S=[];
+  S.push(['s1',`<small>Rétrospective</small><div class="huge">Ton année<br>${Y}</div><div class="em">${(THEMES[THEME_KEY]||{}).deco||'🎉'}</div>
+    <p>${st.dataMonths.length} mois de budget, ${st.ops.length} opérations, ${st.nDays} jours avec au moins une dépense.</p><p><b>On regarde ce que ça donne ?</b></p>`]);
+  S.push(['s2',`<small>L'essentiel</small><p>Tu as gagné</p><div class="mid">${eur(st.income)}</div><p>et dépensé sur ton budget</p><div class="mid">${eur(st.spent)}</div>
+    <p>${st.diff>=0?`Il te reste <b>+${eur(st.diff)}</b>, soit`:`Tu as dépensé <b>${eur(-st.diff)}</b> de plus que tes revenus.`}</p>${st.diff>=0?`<div class="huge">${Math.round(st.rate*100)} %</div><p>de tes revenus mis à l'abri 💪</p>`:''}`]);
+  if(st.topM) S.push(['s3',`<small>Ton QG</small><div class="em">${catEmoji(cat(st.topM.cat))}</div><div class="mid">${esc(st.topM.label)}</div><p><b>${st.topM.n} passages</b> · ${eur(st.topM.t)} au total</p>
+    <p style="margin-top:12px">Et côté petits plaisirs :</p><div class="chiprow"><span>🥖 ${st.bakery.length} boulangeries</span><span>🍽️ ${st.restos.length} restos</span><span>☕ ${st.small.length} achats à moins de 5 €</span></div>
+    ${st.topVar?`<div class="foot">Catégorie star (hors charges fixes) : ${esc(st.topVar.c.name)} · ${eur(st.topVar.v)}</div>`:''}`]);
+  if(st.biggest) S.push(['s4',`<small>Le grand moment</small><div class="em">${catEmoji(cat(st.biggest.cat))}</div><div class="mid">${st.persona.e==='🔑'?"L'année de l'appart":'Ta plus grosse dépense'}</div>
+    <p><b>${esc(cleanName(st.biggest.name))}, ${eur(-st.biggest.amount)}</b> le ${dateLabel(st.biggest.date)}.</p>${st.pots.filter(x=>x.taken>0).map(x=>`<p><b>${eur(x.taken)}</b> pris sur la cagnotte ${esc(x.c.name)}… elle était là pour ça 👏</p>`).slice(0,2).join('')}`]);
+  S.push(['s5',`<small>Mois par mois</small><div class="mid">${st.maxM?`${ML(st.maxM.m).charAt(0).toUpperCase()+ML(st.maxM.m).slice(1)} a été le plus gourmand`:'Ton rythme'}</div>
+    <div class="minibars">${st.mSp.map((v,i)=>`<i class="${st.maxM&&st.months[i]===st.maxM.m?'hi':''}" style="height:${Math.max(3,v/mx*100)}%"></i>`).join('')}</div><div class="mlab">${MONTHS_FR.map(m=>`<span>${m[0].toUpperCase()}</span>`).join('')}</div>
+    ${st.maxM?`<p>${eur(st.maxM.v)} en ${ML(st.maxM.m)}${st.minM?`. Le plus sobre : ${ML(st.minM.m)} (${eur(st.minM.v)})`:''}.</p>`:''}<p>📅 Tu dépenses surtout le <b>${WEEKDAYS[st.wdMax]}</b>. Record : <b>${st.streak} jours</b> d'affilée sans dépense.</p>`]);
+  if(st.seasons.length) S.push(['s3',`<small>Saisons</small><div class="em">${st.seasons[0].e}</div><div class="mid">${st.seasons[0].n==='printemps'?'Le printemps':"L'"+st.seasons[0].n} a coûté le plus</div>
+    <div class="chiprow">${st.seasons.map(x=>`<span>${x.e} ${x.n} · ${eur(x.v)}</span>`).join('')}</div>${st.subs.length?`<p style="margin-top:12px">📺 Tes abonnements : <b>${eur(st.subsTot)}</b> sur l'année.</p>`:''}`]);
+  S.push(['s7',`<small>Ton personnage</small><div class="em">${st.persona.e}</div><div class="mid">${st.persona.n}</div><p>${st.persona.d}</p>
+    ${st.habitM?`<p style="margin-top:12px">💡 ${esc(st.habitM.label)} : ${st.habitM.n} fois, ${eur(st.habitM.t)}, ${habitEquiv(st.habitM.t)}.</p>`:''}`]);
+  S.push(['s4',`<small>Ton année en emojis</small><div class="emojimosaic big">${st.emojis.slice(0,240).join('')}</div><div class="foot">${st.emojis.length} dépenses</div>`]);
+  const on=st.badges.filter(b=>b.on), off=st.badges.filter(b=>!b.on);
+  S.push(['s6',`<small>Tes trophées</small><div class="em">🏆</div><div class="mid">${st.green===st.dataMonths.length?`${st.green} mois sur ${st.dataMonths.length} dans le vert`:`${on.length} badge${on.length>1?'s':''} débloqué${on.length>1?'s':''}`}</div>
+    <div class="chiprow">${on.map(b=>`<span>${b.e} ${b.n}</span>`).join('')}</div>${off[0]?`<p style="margin-top:12px">Encore à débloquer : <b>${off[0].e} ${off[0].n}</b>…</p>`:''}`]);
+  S.push(['s2',`<small>Et maintenant ?</small><div class="em">🥂</div><div class="mid">Cap sur ${Y+1}</div>
+    <div class="chiprow" style="flex-direction:column;align-items:flex-start">${st.challenges.slice(0,3).map(c=>`<span>${c.e} ${esc(c.t)}</span>`).join('')}</div>
+    <div class="row" style="gap:8px;margin-top:auto"><button class="btn sm" data-act="shareimg" data-id="1" style="background:#fff;color:#222">Partager l'image</button><button class="btn sm ghost" data-act="storyclose" style="color:#fff;border-color:rgba(255,255,255,.5)">Fermer</button></div>`]);
+  return S;
+}
+function openStory(y){
+  const st=yearStats(y), slides=storySlides(st); let i=0, timer=null;
+  document.getElementById('story')?.remove();
+  const el=document.createElement('div'); el.id='story';
+  const draw=()=>{ const [cls,html]=slides[i];
+    el.innerHTML=`<div class="stbox ${cls}"><div class="bars">${slides.map((_,k)=>`<i class="${k<i?'on':k===i?'run':''}"></i>`).join('')}</div>
+      <button class="stclose" data-act="storyclose" aria-label="Fermer">✕</button><div class="stin">${html}</div>
+      <div class="stnav"><span data-sn="-1"></span><span data-sn="1"></span></div></div>`;
+    clearTimeout(timer); timer=setTimeout(()=>go(1), 7000); };
+  const go=d=>{ i+=d; if(i<0) i=0; if(i>=slides.length){ close(); return; } draw(); };
+  const close=()=>{ clearTimeout(timer); el.remove(); render(); };
+  el.addEventListener('click',e=>{ const n=e.target.closest('[data-sn]'); if(n){ go(+n.dataset.sn); } });
+  el.addEventListener('keydown',e=>{ if(e.key==='ArrowRight') go(1); if(e.key==='ArrowLeft') go(-1); });
+  el._close=close; document.body.appendChild(el); draw();
+  (db.settings.recapSeen ||= {})[y]=true; save();
+}
+
+/* ---------- image à partager (canvas, rien n'est envoyé) ---------- */
+async function shareRecapImage(y, withAmounts){
+  const st=yearStats(y), W=1080, H=1350, c=document.createElement('canvas'); c.width=W; c.height=H; const x=c.getContext('2d');
+  const cs=getComputedStyle(document.documentElement), acc=cs.getPropertyValue('--accent').trim()||'#b3262d', h1=cs.getPropertyValue('--hero1').trim()||'#ffd5d2', h2=cs.getPropertyValue('--hero2').trim()||'#ffecc9';
+  const gr=x.createLinearGradient(0,0,W,H); gr.addColorStop(0,h1); gr.addColorStop(1,h2); x.fillStyle=gr; x.fillRect(0,0,W,H);
+  try{ await document.fonts.load('800 40px Montserrat'); }catch(e){}
+  const F=(w,s)=>`${w} ${s}px Montserrat, system-ui, sans-serif`;
+  x.fillStyle='#221f1d'; x.font=F(700,34); x.fillText('MA RÉTROSPECTIVE', 80, 130);
+  x.font=F(900,110); x.fillText(String(y), 80, 250);
+  x.font='96px serif'; x.fillText(st.persona.e, W-200, 240);
+  x.font=F(800,44); x.fillText(st.persona.n, 80, 330);
+  const card=(yy,hh)=>{ x.fillStyle='rgba(255,255,255,.75)'; x.beginPath(); x.roundRect(60,yy,W-120,hh,40); x.fill(); x.fillStyle='#221f1d'; };
+  card(380,330);
+  const rows = withAmounts
+    ? [['💶 Revenus', eur(st.income)], ['🧾 Dépensé', eur(st.spent)], ['🐷 Épargné', `${Math.round(st.rate*100)} %`], ['🟢 Mois dans le vert', `${st.green} / ${st.dataMonths.length}`]]
+    : [['🐷 Épargné', `${Math.round(st.rate*100)} %`], ['🟢 Mois dans le vert', `${st.green} / ${st.dataMonths.length}`], ['🧾 Opérations', String(st.ops.length)], ['🌿 Série sans dépense', `${st.streak} j`]];
+  rows.forEach((r,k)=>{ x.font=F(600,40); x.fillText(r[0], 110, 455+k*72); x.font=F(800,44); const w=x.measureText(r[1]).width; x.fillText(r[1], W-110-w, 455+k*72); });
+  card(740,400);
+  const lines=[ st.topM?`🛒 QG : ${st.topM.label} (${st.topM.n}×)`:'', st.topVar?`⭐ Catégorie star : ${st.topVar.c.name}`:'', `🥖 ${st.bakery.length} boulangeries · 🍽️ ${st.restos.length} restos`,
+    `📅 Jour préféré pour dépenser : ${WEEKDAYS[st.wdMax]}`, `🏆 ${st.badges.filter(b=>b.on).length} badges débloqués` ].filter(Boolean);
+  x.font=F(600,38); lines.forEach((l,k)=>x.fillText(l.length>40?l.slice(0,39)+'…':l, 110, 820+k*68));
+  x.font=F(500,30); x.fillStyle='rgba(0,0,0,.55)'; x.fillText('Mon Budget', 80, H-70);
+  const blob=await new Promise(r=>c.toBlob(r,'image/png')); const file=new File([blob], `recap-${y}.png`, {type:'image/png'});
+  if(navigator.canShare && navigator.canShare({files:[file]})){ try{ await navigator.share({files:[file], title:`Mon année ${y}`}); return; }catch(e){ if(e.name==='AbortError') return; } }
+  const a=document.createElement('a'); a.href=URL.createObjectURL(blob); a.download=file.name; document.body.appendChild(a); a.click(); a.remove(); setTimeout(()=>URL.revokeObjectURL(a.href),4000);
+  toast('Image enregistrée');
+}
+
 /* ---------- écran Bilan ---------- */
 let bilanYear = +todayMonth().slice(0,4), bilanCat = 'courses';
 function monthSpent(m){ // dépenses nettes des catégories de budget
@@ -1204,6 +1476,9 @@ function renderBilan(){
   for(const k of Object.keys(CHART_DATA)) delete CHART_DATA[k];
   const s=db.settings, now=todayMonth();
   let h = `<header class="top"><span style="width:40px"></span><h1>Bilan</h1><button class="iconbtn gear" data-act="settings" aria-label="Réglages">⚙️</button></header>`;
+  { const ry=+todayMonth().slice(0,4); const y = yearHasData(ry) ? ry : ry-1;
+    if(yearHasData(y)) h += `<div class="hero" style="padding:16px"><span class="deco">🎉</span><small>Mon année ${y}</small><div class="big" style="font-size:22px;margin:4px 0 10px">Rétrospective & bilan</div>
+      <div class="row" style="gap:8px;position:relative"><button class="btn sm" data-act="story" data-id="${y}">▶︎ Rétrospective</button><button class="btn sm sec" data-act="annee" data-id="${y}">Bilan de l'année</button></div></div>`; }
   // 1. dépenses vs revenus, 12 mois
   const ms = last12(), sp = ms.map(monthSpent), inc = ms.map(monthIncome);
   CHART_DATA.c1 = {def: ms.length-1, text:i=>`<b>${monthLabel(ms[i])}</b> · dépensé ${eur(sp[i])} · revenus ${eur(inc[i])} · <span class="${inc[i]-sp[i]<0?'bad':'good'}">${inc[i]-sp[i]>=0?'+':''}${eur(inc[i]-sp[i])}</span>`};
@@ -2343,6 +2618,12 @@ document.addEventListener('click', e=>{
     case 'potdetail': potDetail(id); break;
     case 'byear': bilanYear += +id; render(); break;
     case 'topper': topPeriod=id; render(); break;
+    case 'annee': recapYear = id ? +id : recapYear; setView('annee'); break;
+    case 'ryear': recapYear += +id; render(); break;
+    case 'story': openStory(id ? +id : recapYear || +todayMonth().slice(0,4)); break;
+    case 'storyclose': document.getElementById('story')?._close?.(); break;
+    case 'recaplater': (db.settings.recapSeen ||= {})[id]=true; save(); render(); break;
+    case 'shareimg': shareRecapImage(recapYear || +todayMonth().slice(0,4), id==='1').catch(e=>alert('Image impossible : '+e.message)); break;
     case 'tagops': histFilter={q:'',month:'',cat:'',tag:decodeURIComponent(id)}; view='ops'; render(); window.scrollTo(0,0); break;
     case 'person': personSheet(decodeURIComponent(id)); break;
     case 'debtnew': debtForm(''); break;
